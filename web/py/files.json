@@ -1,14 +1,20 @@
 {
- "version": "9ba1f181750b",
+ "version": "57da3537edaa",
  "files": [
   "algebra.py",
   "calculus.py",
+  "coding.py",
   "combinatorics.py",
+  "cpp_questions.py",
   "diffeq.py",
   "games.py",
   "linalg.py",
   "main.py",
+  "python_questions.py",
+  "pytorch_questions.py",
   "question.py",
+  "rich.py",
+  "typing_questions.py",
   "web_api.py"
  ]
 }

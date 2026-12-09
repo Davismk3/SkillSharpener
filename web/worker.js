@@ -37,7 +37,7 @@ onmessage = async ({ data }) => {
     else {
       await ready;
       if (type === "next") result = JSON.parse(api.next_question(JSON.stringify(arg)));
-      else if (type === "grade") result = JSON.parse(api.grade(arg));
+      else if (type === "grade") result = JSON.parse(api.grade(arg.response, arg.seconds ?? null));
     }
     postMessage({ id, ok: true, result });
   } catch (err) {

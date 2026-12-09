@@ -2,6 +2,7 @@
 import ctypes
 import ctypes.util
 import random
+import re
 import sys
 import time
 import tkinter as tk
@@ -10,7 +11,8 @@ import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import ttk
 
-from question import CORRECT, INCORRECT, RETRY
+import rich
+from question import CORRECT, DONE, INCORRECT, RETRY
 
 C = {
     "bg": "#1e1f22",       # window
@@ -29,6 +31,11 @@ C = {
 # Fallback fonts; load_fonts() swaps in the Voxelverse pixel font when it can.
 MONO = ("Menlo", 14)
 MONO_BIG = ("Menlo", 17)
+MONO_HALF = ("Menlo", 9)   # multiple-choice options: half the question size
+# code: VS Code's default editor font for the platform
+CODE = ("Consolas", 11) if sys.platform == "win32" else ("Menlo", 13) if sys.platform == "darwin" else ("DejaVu Sans Mono", 11)
+CODE_SMALL = (CODE[0], CODE[1] - 3)  # code inside half-size multiple-choice options
+CODE_PAD = (CODE[0], 6)              # the thin blank rows above and below a code panel
 UI = ("Helvetica", 13)
 UI_BOLD = ("Helvetica", 13, "bold")
 TITLE = ("Helvetica", 20, "bold")
@@ -64,7 +71,7 @@ def register_fonts():
 
 def load_fonts(root):
     """Use the pixel font if it registered. Sizes are multiples of 8 so each font pixel stays crisp."""
-    global MONO, MONO_BIG, UI, UI_BOLD, TITLE, HEADING, CHECK
+    global MONO, MONO_BIG, MONO_HALF, UI, UI_BOLD, TITLE, HEADING, CHECK
     families = set(tkfont.families(root))
     if {"VoxelVerse", "VoxelVerse Mono"} <= families:
         UI = UI_BOLD = CHECK = ("VoxelVerse", 16)   # pixel fonts have no bold; color does the emphasis
@@ -72,6 +79,7 @@ def load_fonts(root):
         HEADING = ("VoxelVerse", 24)
         MONO = ("VoxelVerse Mono", 16)
         MONO_BIG = ("VoxelVerse Mono", 24)
+        MONO_HALF = ("VoxelVerse Mono", 12)
 
 
 def style_widgets(root):
@@ -112,6 +120,7 @@ class App:
         self.times = []                        # seconds taken on each graded question
         self.started_at = None
         self.timer_job = None
+        self.first_key = None                  # when the first character was typed (typing mode speed)
 
         root.title("SkillSharpener")
         root.geometry("1180x700")
@@ -220,6 +229,7 @@ class App:
                                      inactiveselectbackground=C["accent"], state="disabled")
         self.question_text.grid(row=1, column=0, sticky="new", pady=(12, 18))
         self.question_text.bind("<ButtonRelease-1>", self.copy_selection, add="+")
+        self.setup_question_tags()
         frame.bind("<Configure>", lambda e: self.root.after_idle(self.fit_question_height), add="+")
 
         self.entry = tk.Entry(frame, font=MONO_BIG, bg=C["field"], fg=C["text"],
@@ -227,6 +237,17 @@ class App:
                               highlightbackground=C["field"], highlightcolor=C["accent"])
         self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
         self.entry.bind("<Return>", self.on_enter)
+        self.entry.bind("<Key>", self.note_first_key, add="+")
+
+        # Multi-line box for write-the-code questions (shown instead of the entry).
+        self.code_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=6, width=1, wrap="none",
+                                undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
+                                highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
+                                selectbackground=C["accent"], tabs=("4c",))
+        self.code_box.bind("<Return>", self.code_return)
+        for key in ("<Command-Return>", "<Control-Return>", "<Shift-Return>"):
+            self.code_box.bind(key, lambda e: (self.on_enter(), "break")[1])
+        self.code_box.bind("<Tab>", lambda e: (self.code_box.insert("insert", "    "), "break")[1])
 
         buttons = ttk.Frame(frame, style="Panel.TFrame")
         buttons.grid(row=3, column=0, sticky="w", pady=(12, 0))
@@ -236,8 +257,8 @@ class App:
         ttk.Button(buttons, text="Skip", command=self.next_question).pack(side="left", padx=8)
         self.hint_button = ttk.Button(buttons, text="Hint", command=self.show_hint)
         self.hint_button.pack(side="left")
-        ttk.Label(buttons, text="Enter submits · Enter again for the next question",
-                  style="Muted.TLabel").pack(side="left", padx=16)
+        self.tip_label = ttk.Label(buttons, text="", style="Muted.TLabel")
+        self.tip_label.pack(side="left", padx=16)
 
         self.hint_label = tk.Label(frame, text="", font=MONO, bg=C["panel"], fg=C["hint"],
                                    justify="left", anchor="nw")
@@ -252,6 +273,7 @@ class App:
 
     def next_question(self):
         mode = random.choice(self.selected_modes())
+        self.current_mode = mode
         for _ in range(5):  # if a generator ever fails (e.g. a bad random draw), just draw again
             try:
                 self.question = self.modes[mode]()
@@ -260,6 +282,7 @@ class App:
                 traceback.print_exc()  # show the bug in the terminal instead of hiding it
                 continue
         self.answered = False
+        self.first_key = None
         self.mode_label.configure(text=mode.upper())
         self.set_question_text(self.question.text)
         self.copied_label.configure(text="")
@@ -268,24 +291,71 @@ class App:
         self.hint_button.state(["!disabled"] if self.question.hint else ["disabled"])
         self.submit_button.configure(text="Submit")
         self.entry.delete(0, "end")
-        self.entry.focus_set()
+        self.code_box.delete("1.0", "end")
+        if self.question.multiline:
+            self.entry.grid_remove()
+            self.code_box.grid(row=2, column=0, sticky="ew")
+            self.tip_label.configure(text="⌘/Ctrl+Enter submits · Enter again for the next question")
+        else:
+            self.code_box.grid_remove()
+            self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
+            self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else MONO_BIG)
+            self.tip_label.configure(text="Enter submits · Enter again for the next question")
+        self.answer_widget().focus_set()
         self.start_timer()
 
     # ---------- question text (selectable) ----------
 
+    def setup_question_tags(self):
+        """Text tags for code panels (VS Code font and Dark+ colors), inline code, and half-size choices."""
+        t = self.question_text
+        panel = dict(background=rich.PANEL, lmargin1=14, lmargin2=14, rmargin=14, lmargincolor=rich.PANEL,
+                     rmargincolor=rich.PANEL)
+        t.tag_configure("code", font=CODE, wrap="none", **panel)
+        t.tag_configure("codepad", font=CODE_PAD, **panel)
+        t.tag_configure("choice", font=MONO_HALF)
+        t.tag_configure("icode", font=CODE, background=rich.PANEL)
+        t.tag_configure("choice_code", font=CODE_SMALL)
+        for kind, color in rich.COLORS.items():  # configured last, so the colors win over the tags above
+            t.tag_configure("tok_" + kind, foreground=color)
+
     def set_question_text(self, text):
-        self.question_text.configure(state="normal")
-        self.question_text.delete("1.0", "end")
-        self.question_text.insert("1.0", text)
-        self.question_text.configure(state="disabled")
+        """Draw the question: prose in the pixel font, code in VS Code-style panels (see rich.py)."""
+        t = self.question_text
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        for kind, *rest in rich.parse(text, rich.lang_for(getattr(self, "current_mode", ""))):
+            if kind == "code":
+                numbered, lines = rest
+                width = len(str(len(lines)))
+                t.insert("end", "\n", "codepad")
+                for n, tokens in enumerate(lines, 1):
+                    if numbered:
+                        t.insert("end", f"{n:>{width}}   ", ("code", "tok_gutter"))
+                    for token, piece in tokens:
+                        t.insert("end", piece, ("code", "tok_" + token))
+                    t.insert("end", "\n", "code")
+                t.insert("end", "\n", "codepad")
+                continue
+            for is_choice, runs in rest[0]:
+                for run_kind, content in runs:
+                    if run_kind == "plain":
+                        t.insert("end", content, ("choice",) if is_choice else ())
+                    else:
+                        for token, piece in content:
+                            t.insert("end", piece, ("icode", "tok_" + token) + (("choice_code",) if is_choice else ()))
+                t.insert("end", "\n")
+        t.delete("end-2c")  # the last newline
+        t.configure(state="disabled")
         self.fit_question_height()
 
     def fit_question_height(self):
         """Grow or shrink the box to exactly fit the (wrapped) question."""
         self.question_text.update_idletasks()
-        lines = self.question_text.count("1.0", "end-1c", "displaylines")
-        lines = lines[0] if isinstance(lines, tuple) else lines
-        self.question_text.configure(height=max(1, (lines or 0) + 1))
+        pixels = self.question_text.count("1.0", "end", "ypixels")  # mixed fonts, so measure pixels, not lines
+        pixels = pixels[0] if isinstance(pixels, tuple) else (pixels or 0)
+        line = tkfont.Font(font=MONO_BIG).metrics("linespace")
+        self.question_text.configure(height=max(1, -(-pixels // line) + 1))
 
     def copy_selection(self, _event=None):
         """Selecting part of the question copies it and puts the cursor back in the answer box."""
@@ -296,7 +366,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(selected)
         self.copied_label.configure(text=f"Copied: {selected if len(selected) <= 30 else selected[:27] + '...'}")
-        self.entry.focus_set()
+        self.answer_widget().focus_set()
 
     # ---------- timer ----------
 
@@ -327,19 +397,22 @@ class App:
     def show_hint(self):
         if self.question and self.question.hint:
             self.hint_label.configure(text=f"Hint: {self.question.hint}")
-        self.entry.focus_set()
+        self.answer_widget().focus_set()
 
     def on_enter(self, _event=None):
         if self.answered:
             self.next_question()
             return
-        response = self.entry.get().strip()
+        response = self.get_response()
         if not response:
             return
 
         submitted_at = time.monotonic()  # before grading, so slow checks don't count against you
-        status, message = self.question.grade(response)
-        color = {CORRECT: C["good"], INCORRECT: C["bad"], RETRY: C["warn"]}[status]
+        if self.question.timed:  # typing mode: time from the first keystroke, not from when it appeared
+            status, message = self.question.grade(response, seconds=submitted_at - (self.first_key or self.started_at))
+        else:
+            status, message = self.question.grade(response)
+        color = {CORRECT: C["good"], INCORRECT: C["bad"], RETRY: C["warn"], DONE: C["hint"]}[status]
         self.feedback.configure(text=message, fg=color)
         if status == RETRY:
             return
@@ -349,10 +422,38 @@ class App:
         self.times.append(self.stop_timer())
         mean = sum(self.times) / len(self.times)
         self.average_label.configure(text=f"Avg  {self.format_time(mean)} / question")
-        self.attempted += 1
-        self.correct += status == CORRECT
-        self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
+        if status != DONE:  # typing results aren't right/wrong, so they don't count in the score
+            self.attempted += 1
+            self.correct += status == CORRECT
+            self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
         self.submit_button.configure(text="Next  →")
+
+    # ---------- answer box ----------
+
+    def note_first_key(self, event):
+        if self.first_key is None and event.char and event.char.isprintable():
+            self.first_key = time.monotonic()
+
+    def answer_widget(self):
+        return self.code_box if self.question and self.question.multiline else self.entry
+
+    def get_response(self):
+        if self.question and self.question.multiline:
+            return self.code_box.get("1.0", "end-1c").rstrip()
+        return self.entry.get().strip()
+
+    def code_return(self, _event=None):
+        """Enter in the code box: new line keeping the indentation (or the next question once answered)."""
+        if self.answered:
+            self.next_question()
+            return "break"
+        line = self.code_box.get("insert linestart", "insert")
+        indent = line[:len(line) - len(line.lstrip())]
+        if line.rstrip().endswith((":", "{")):
+            indent += "    "
+        self.code_box.insert("insert", "\n" + indent)
+        self.code_box.see("insert")
+        return "break"
 
     # ---------- scratch paper ----------
 

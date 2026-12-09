@@ -4,6 +4,7 @@ import random
 import traceback
 
 from main import DEFAULT_MODES, MODES
+from rich import lang_for, parse
 
 current = None
 
@@ -22,9 +23,15 @@ def next_question(selected_json):
             break
         except Exception:
             traceback.print_exc()  # shows in the browser console
-    return json.dumps({"mode": mode, "text": current.text, "hint": current.hint})
+    return json.dumps({"mode": mode, "text": current.text, "hint": current.hint,
+                       "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
+                       "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
+                       "rich": parse(current.text, lang_for(mode))})
 
 
-def grade(response):
-    status, message = current.grade(response)
+def grade(response, seconds=None):
+    if getattr(current, "timed", False):  # typing mode: seconds from the first keystroke
+        status, message = current.grade(response, seconds=seconds)
+    else:
+        status, message = current.grade(response)
     return json.dumps({"status": status, "message": message})

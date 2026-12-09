@@ -24,6 +24,8 @@
     --good: #3ba55d; --bad: #ed4245; --warn: #f0b232; --hint: #8fb8ff;
     --ui: "VoxelVerse", ui-sans-serif, system-ui, sans-serif;
     --mono: "VoxelVerse Mono", ui-monospace, Menlo, monospace;
+    --code: Menlo, Monaco, Consolas, "Droid Sans Mono", "Courier New", monospace; /* VS Code's default editor fonts */
+    --code-bg: #1e1e1e;
     --gutter: 16px;
   }
   * { box-sizing: border-box; }
@@ -81,13 +83,38 @@
     user-select: text; -webkit-user-select: text; cursor: text; overflow-x: auto;
   }
   .question.small { font-size: 16px; line-height: 24px; }
+  .question .choice { font-size: 0.5em; line-height: 1.5; } /* multiple-choice options: half the question size */
+
+  /* code: VS Code font and Dark+ colors in a dark panel */
+  .codeblock {
+    font: 14px/1.55 var(--code); background: var(--code-bg); color: #d4d4d4; border-radius: 8px;
+    padding: 12px 0; margin: 10px 0; white-space: pre; overflow-x: auto; -webkit-font-smoothing: auto;
+    border: 1px solid #303136;
+  }
+  .codeblock .cl { padding: 0 16px; min-width: max-content; }
+  .codeblock .ln { display: inline-block; text-align: right; color: #858585; margin-right: 20px; user-select: none; -webkit-user-select: none; }
+  .icode {
+    font-family: var(--code); font-size: 15px; background: var(--code-bg); color: #d4d4d4; padding: 1px 5px;
+    border-radius: 4px; -webkit-font-smoothing: auto; white-space: pre-wrap;
+  }
+  .question.small .icode { font-size: 13px; }
+  .question .choice .icode { font-size: max(1em, 11px); padding: 0 3px; }
+  .t-keyword { color: #c586c0; } .t-storage { color: #569cd6; } .t-type { color: #4ec9b0; } .t-function { color: #dcdcaa; }
+  .t-variable { color: #9cdcfe; } .t-string { color: #ce9178; } .t-number { color: #b5cea8; } .t-comment { color: #6a9955; }
+  .t-plain { color: #d4d4d4; }
+  #answer.codefont { font-family: var(--code); font-size: 16px; -webkit-font-smoothing: auto; }
   .question.loading { color: var(--muted); }
   .question::selection, .question *::selection { background: var(--accent); color: var(--text); }
   #answer {
     width: 100%; font: 24px var(--mono); color: var(--text); background: var(--field); border: 2px solid var(--field);
     border-radius: 6px; padding: 10px 12px; outline: none;
   }
-  #answer:focus { border-color: var(--accent); }
+  #answer:focus, #codeAnswer:focus { border-color: var(--accent); }
+  #codeAnswer {
+    display: block; width: 100%; min-height: 150px; resize: vertical; font: 15px/22px var(--code); color: #d4d4d4;
+    background: var(--code-bg); border: 2px solid var(--code-bg); -webkit-font-smoothing: auto; border-radius: 6px; padding: 10px 12px; outline: none;
+    white-space: pre; overflow-x: auto; tab-size: 4;
+  }
   .keys { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
   .keys::-webkit-scrollbar { display: none; }
   .keys button { font-family: var(--mono); min-width: 44px; padding: 8px 10px; flex: none; }
@@ -96,7 +123,7 @@
   .out { font: 16px/24px var(--mono); white-space: pre-wrap; margin: 18px 0 0; overflow-x: auto; min-height: 0; }
   .out:empty { display: none; }
   #hint { color: var(--hint); }
-  .correct { color: var(--good); } .incorrect { color: var(--bad); } .retry { color: var(--warn); }
+  .correct { color: var(--good); } .incorrect { color: var(--bad); } .retry { color: var(--warn); } .done { color: var(--hint); }
 
   /* scratch paper */
   .scratch { display: flex; flex-direction: column; min-height: 420px; padding: 16px; }
@@ -167,12 +194,14 @@
       <div class="question" id="question"></div>
       <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
              enterkeyhint="go" placeholder="answer" aria-label="Answer">
+      <textarea id="codeAnswer" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                placeholder="code" aria-label="Code answer" hidden></textarea>
       <div class="keys" id="keys"></div>
       <div class="row actions">
         <button id="submitBtn" class="accent" type="button">Submit</button>
         <button id="skipBtn" type="button">Skip</button>
         <button id="hintBtn" type="button">Hint</button>
-        <span class="muted tip">Enter submits · Enter again for the next question</span>
+        <span class="muted tip" id="submitTip">Enter submits · Enter again for the next question</span>
       </div>
       <div class="out" id="feedback"></div>
       <div class="out" id="hint"></div>

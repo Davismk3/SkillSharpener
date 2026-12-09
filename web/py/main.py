@@ -8,6 +8,10 @@ from diffeq import odes_question, pdes_question
 from algebra import algebra_question
 from combinatorics import combinatorics_question
 from games import games_question
+from cpp_questions import cpp_question
+from python_questions import python_question
+from pytorch_questions import pytorch_question
+from typing_questions import typing_question
 
 def arithmetic_question():
     operations = ["subtraction", "addition", "multiplication", "division", "square", "square root"]
@@ -53,9 +57,13 @@ MODES = {
     "PDEs": pdes_question,
     "combinatorics": combinatorics_question,
     "games": games_question,
+    "C++": cpp_question,
+    "Python": python_question,
+    "PyTorch": pytorch_question,
+    "typing": typing_question,
 }
 
-# ["arithmetic", "algebra", "calculus derivatives", "calculus integration", "vector calculus", "linear algebra", "ODEs", "PDEs", "combinatorics", "games"]
+# ["arithmetic", "algebra", "calculus derivatives", "calculus integration", "vector calculus", "linear algebra", "ODEs", "PDEs", "combinatorics", "games", "C++", "Python", "PyTorch", "typing"]
 # These start ticked in the window's menu (and are the modes used with --terminal).
 DEFAULT_MODES = ["arithmetic", "calculus integration"]
 
