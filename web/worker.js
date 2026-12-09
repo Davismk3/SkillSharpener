@@ -1,0 +1,47 @@
+// Runs Python (Pyodide) off the main thread so the page never freezes while sympy works.
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+importScripts(PYODIDE + "pyodide.js");
+
+let api = null;
+
+const status = (text) => postMessage({ type: "status", text });
+
+async function init() {
+  status("Downloading Python…");
+  // Precompiled sympy (tools/sympy_bundle): downloads while Python starts, and imports ~7x faster.
+  const bundle = fetch("lib/sympy-bundle.zip").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const py = await loadPyodide({ indexURL: PYODIDE, stdout: console.log, stderr: console.warn });
+  status("Loading sympy…");
+  const zip = await bundle;
+  if (zip) py.unpackArchive(zip, "zip", { extractDir: "/lib/python3.12/site-packages" });
+  else await py.loadPackage(["sympy"], { messageCallback: () => {} }); // fallback: Pyodide's own copy
+  status("Loading questions…");
+  const list = await (await fetch("py/files.json", { cache: "no-cache" })).json();
+  await Promise.all(list.files.map(async (name) => {
+    const text = await (await fetch("py/" + name)).text();
+    py.FS.writeFile(name, text);
+  }));
+  status("Warming up…");
+  py.runPython("import sys; sys.path.insert(0, '.')");
+  api = py.pyimport("web_api");
+  return JSON.parse(api.modes());
+}
+
+const ready = init();
+
+onmessage = async ({ data }) => {
+  const { id, type, arg } = data;
+  try {
+    let result;
+    if (type === "init") result = await ready;
+    else {
+      await ready;
+      if (type === "next") result = JSON.parse(api.next_question(JSON.stringify(arg)));
+      else if (type === "grade") result = JSON.parse(api.grade(arg));
+    }
+    postMessage({ id, ok: true, result });
+  } catch (err) {
+    console.error(err);
+    postMessage({ id, ok: false, error: String(err && err.message || err) });
+  }
+};

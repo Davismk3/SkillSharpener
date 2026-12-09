@@ -1,0 +1,14 @@
+{
+ "version": "9ba1f181750b",
+ "files": [
+  "algebra.py",
+  "calculus.py",
+  "combinatorics.py",
+  "diffeq.py",
+  "games.py",
+  "linalg.py",
+  "main.py",
+  "question.py",
+  "web_api.py"
+ ]
+}
