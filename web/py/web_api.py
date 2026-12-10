@@ -29,6 +29,7 @@ def next_question(selected_json):
                        "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
                        "rich": parse(current.text, lang_for(mode)),
+                       "needs_torch": getattr(current, "needs_torch", False),
                        "reveal": parse(current.reveal, lang_for(mode)) if getattr(current, "reveal", None) else None})
 
 

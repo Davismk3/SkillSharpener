@@ -241,10 +241,14 @@ async function submit() {
 
   busy = true;
   const submittedAt = performance.now(); // grading time doesn't count against you
+  if (question.needs_torch) { // these run the answer (training included), which can take a few seconds
+    $("feedback").textContent = "Running your code…";
+    $("feedback").className = "out done";
+  }
   let result;
   try {
     const seconds = question.timed ? (submittedAt - (firstKeyAt ?? startedAt)) / 1000 : null;
-    result = await call("grade", { response, seconds });
+    result = await call("grade", { response, seconds, needsTorch: !!question.needs_torch });
   } catch (err) {
     result = { status: "retry", message: "Something went wrong checking that: " + err.message };
   }

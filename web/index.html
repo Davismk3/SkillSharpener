@@ -114,6 +114,7 @@
   #answer:focus, #codeAnswer:focus { border-color: var(--accent); }
   #codeAnswer {
     display: block; width: 100%; min-height: 150px; resize: vertical; font: 15px/22px var(--code); color: #d4d4d4;
+    height: clamp(200px, 42vh, 900px); /* taller screens get a taller box; drag the corner to change it */
     background: var(--code-bg); border: 2px solid var(--code-bg); -webkit-font-smoothing: auto; border-radius: 6px; padding: 10px 12px; outline: none;
     white-space: pre; overflow-x: auto; tab-size: 4;
   }
@@ -188,6 +189,7 @@
     .runhead button { padding: 8px 10px; }
     .runhead #runBtn { margin-left: auto; }
     .actions button { flex: 1; }
+    #codeAnswer { height: clamp(180px, 36dvh, 520px); } /* leaves room for the on-screen keyboard */
   }
 </style>
 </head>

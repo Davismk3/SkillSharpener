@@ -252,6 +252,8 @@ class App:
                                 undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
                                 highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
                                 selectbackground=C["accent"], tabs=("4c",))
+        self.code_rows = 6
+        self.root.bind("<Configure>", self.size_code_box, add="+")
         self.code_box.bind("<Return>", self.code_return)
         for key in ("<Command-Return>", "<Control-Return>", "<Shift-Return>"):
             self.code_box.bind(key, lambda e: (self.on_enter(), "break")[1])
@@ -450,6 +452,16 @@ class App:
         for canvas in self.panels.get(host, []):
             if width > 50 and abs(canvas.winfo_reqwidth() - width) > 1:
                 canvas.configure(width=width)
+
+    def size_code_box(self, event=None):
+        """The code answer box takes about 40% of the window's height (taller windows, taller box)."""
+        if event is not None and event.widget is not self.root:
+            return
+        line = tkfont.Font(font=CODE).metrics("linespace")
+        rows = max(8, min(45, int(self.root.winfo_height() * 0.4 / line)))
+        if rows != self.code_rows:
+            self.code_rows = rows
+            self.root.after_idle(lambda: self.code_box.configure(height=self.code_rows))
 
     def fit_question_height(self):
         for host in self.panels:

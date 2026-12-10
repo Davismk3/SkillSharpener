@@ -1,5 +1,5 @@
 {
- "version": "4d6f4abc6ade",
+ "version": "0c19a533bbbd",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -18,6 +18,7 @@
   "python_questions.py",
   "pytorch_modules.py",
   "pytorch_questions.py",
+  "pytorch_scripts.py",
   "question.py",
   "rich.py",
   "runner.py",
@@ -25,6 +26,7 @@
   "web_api.py",
   "torch/__init__.py",
   "torch/autograd/__init__.py",
+  "torch/linalg/__init__.py",
   "torch/nn/__init__.py",
   "torch/nn/functional.py",
   "torch/nn/init.py",

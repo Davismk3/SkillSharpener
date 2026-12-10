@@ -39,8 +39,15 @@ onmessage = async ({ data }) => {
     if (type === "init") result = await ready;
     else {
       await ready;
-      if (type === "next") result = JSON.parse(api.next_question(JSON.stringify(arg)));
-      else if (type === "grade") result = JSON.parse(api.grade(arg.response, arg.seconds ?? null));
+      if (type === "next") {
+        result = JSON.parse(api.next_question(JSON.stringify(arg)));
+        // questions graded by running torch code need NumPy (for the stand-in torch); fetch it while the user types
+        if (result.needs_torch) py.loadPackage("numpy", { messageCallback: () => {} });
+      }
+      else if (type === "grade") {
+        if (arg.needsTorch) await py.loadPackage("numpy", { messageCallback: () => {} }); // instant once loaded
+        result = JSON.parse(api.grade(arg.response, arg.seconds ?? null));
+      }
       else if (type === "runPython") {
         // torch here is a NumPy stand-in (web/torch_lite); NumPy downloads the first time it's needed
         if (/\b(torch|numpy)\b/.test(arg)) await py.loadPackage("numpy", { messageCallback: () => {} });

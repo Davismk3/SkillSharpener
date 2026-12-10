@@ -1156,6 +1156,9 @@ class Tensor:
             return einsum("ii->i", self)
         return _wrap(np.diagonal(self._a, offset, dim1, dim2))
 
+    def cross(self, other, dim=None):
+        return cross(self, other, dim)
+
     def diag(self, diagonal=0):
         return diag(self, diagonal)
 
@@ -1758,6 +1761,22 @@ def diag_embed(t):
     return _wrap(np.einsum("...i,ij->...ij", t._a, np.eye(t._a.shape[-1], dtype=t._a.dtype)))
 
 
+def cross(input, other, dim=None):  # noqa: A002
+    """Cross product of 3-vectors along dim (default: the first dim of size 3, like torch)."""
+    a, b = broadcast_tensors(_as(input), _as(other))
+    if dim is None:
+        dim = next((i for i, n in enumerate(a.shape) if n == 3), None)
+        if dim is None:
+            raise RuntimeError("no dimension of size 3 in input")
+    d = _dims(dim, a.dim())[0]
+    if a.shape[d] != 3:
+        raise RuntimeError(f"linalg.cross: inputs dimension {d} must have length 3. Got {a.shape[d]} and "
+                           f"{b.shape[d]}")
+    a1, a2, a3 = a.unbind(d)
+    b1, b2, b3 = b.unbind(d)
+    return stack([a2 * b3 - a3 * b2, a3 * b1 - a1 * b3, a1 * b2 - a2 * b1], d)
+
+
 def outer(a, b):
     return a.unsqueeze(-1) * b.unsqueeze(0)
 
@@ -1986,4 +2005,4 @@ def compile(model=None, **kwargs):  # noqa: A001  (torch.compile: nothing to com
 
 FloatTensor = DoubleTensor = LongTensor = IntTensor = BoolTensor = Tensor
 
-from . import autograd, nn, optim, utils  # noqa: E402,F401
+from . import autograd, linalg, nn, optim, utils  # noqa: E402,F401

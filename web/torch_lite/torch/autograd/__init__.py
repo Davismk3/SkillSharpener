@@ -20,8 +20,6 @@ def backward(tensors, grad_tensors=None, retain_graph=None, create_graph=False, 
 
 def grad(outputs, inputs, grad_outputs=None, retain_graph=None, create_graph=False, allow_unused=None,
          materialize_grads=False):
-    if create_graph:
-        raise NotImplementedError("create_graph=True (higher-order gradients) isn't in the browser stand-in")
     outputs = [outputs] if isinstance(outputs, Tensor) else list(outputs)
     single = isinstance(inputs, Tensor)
     inputs = [inputs] if single else list(inputs)
@@ -48,8 +46,22 @@ def grad(outputs, inputs, grad_outputs=None, retain_graph=None, create_graph=Fal
                                "Set allow_unused=True if this is the desired behavior.")
         if g is None and materialize_grads:
             g = np.zeros_like(t._a)
-        result.append(None if g is None else _wrap(np.broadcast_to(g, t._a.shape).astype(t._a.dtype)))
+        if g is None:
+            result.append(None)
+            continue
+        g = np.broadcast_to(g, t._a.shape).astype(t._a.dtype)
+        if create_graph:
+            # the values are right, and the result stays part of the graph, but backpropagating through it
+            # (a second derivative) isn't supported here
+            result.append(_make(g, tuple(inputs) + tuple(roots), _no_second_derivative, "AutogradGrad"))
+        else:
+            result.append(_wrap(g))
     return tuple(result)
+
+
+def _no_second_derivative(g):
+    raise NotImplementedError("backpropagating through torch.autograd.grad(..., create_graph=True) (second "
+                              "derivatives) isn't in the browser's stand-in torch; the desktop app has the real torch")
 
 
 class _Context:
