@@ -3,7 +3,8 @@
 The expected outputs below were checked by compiling and running each snippet (tools/check_cpp.py)."""
 import random
 
-from coding import bug_question, choice_question, pattern_code_question, pick, same_output
+from cpp_algorithms import ALGO_OUTPUTS, algorithm_question
+from coding import bug_question, pattern_code_question, pick, same_output
 from rich import code_block
 from question import CORRECT, INCORRECT, RETRY, Question, ask_in_terminal
 
@@ -202,68 +203,68 @@ def write(task, requirements, model, why="", hint=None, forbid=()):
     W.append(lambda: pattern_code_question(task, requirements, model, why, hint, cpp=True, forbid=forbid))
 
 
-write("Make p a pointer to the int x.",
+write("Make `p` a pointer to the `int x`.",
       [(r"int \* p = & x", "int* p = &x")], "int* p = &x;", "& takes the address; * in a declaration makes a pointer type.")
-write("Make r a reference to the int x.",
+write("Make `r` a reference to the `int x`.",
       [(r"int & r = x\b", "int& r = x")], "int& r = x;", "A reference is another name for x; it must be initialized and can't be re-seated.")
-write("p is an int* pointing at x. Use p to set x to 10.",
+write("`p` is an `int*` pointing at `x`. Use `p` to set `x` to 10.",
       [(r"\* p = 10", "*p = 10")], "*p = 10;", "*p dereferences the pointer: it IS x.",
       forbid=[(r"(^|[^*])\bp = 10", "p = 10 changes the pointer itself, not x")])
-write("Make v a vector of 5 ints, all 0.",
+write("Make `v` a vector of 5 `int`s, all 0.",
       [([r"std::vector < int > v \( 5 \)", r"std::vector < int > v \( 5 , 0 \)", r"std::vector < int > v \{ 0 , 0 , 0 , 0 , 0 \}",
          r"std::vector < int > v = \{ 0 , 0 , 0 , 0 , 0 \}", r"std::vector < int > v = std::vector < int > \( 5"],
         "std::vector<int> v(5)")],
       "std::vector<int> v(5);   // or v(5, 0)",
       "Careful: std::vector<int> v{5} is ONE element with value 5 (braces mean a list of elements).",
       forbid=[(r"v \{ 5 \}", "v{5} makes one element (5), not five zeros")])
-write("Double every element of std::vector<int> v in place with a range-for loop.",
+write("Double every element of `std::vector<int> v` in place with a range-for loop.",
       [(r"for \( (auto|int) & \w+ : v \)", "a range-for by reference: for (auto& x : v)"), (r"\*= 2|= \w+ \* 2|= 2 \* \w+|\+= \w+", "doubling")],
       "for (auto& x : v) x *= 2;", "Without &, x is a copy and v doesn't change.")
-write("Make a std::unique_ptr owning a new Widget (default constructed).",
+write("Make a `std::unique_ptr` owning a new `Widget` (default constructed).",
       [([r"std::make_unique < Widget > \( \)", r"std::unique_ptr < Widget > \w+ \( new Widget"], "std::make_unique<Widget>()")],
       "auto w = std::make_unique<Widget>();", "make_unique avoids a raw new and is exception safe.")
-write("Write a lambda sq that squares an int, and call it on 7.",
+write("Write a lambda `sq` that squares an `int`, and call it on 7.",
       [(r"\[ \] \( (int|auto) \w+ \)", "a lambda [](int x)"), (r"return \w+ \* \w+", "returning x * x"), (r"sq \( 7 \)", "calling sq(7)")],
       "auto sq = [](int x) { return x * x; };\nint y = sq(7);")
-write("Sort std::vector<int> v in descending order.",
+write("Sort `std::vector<int> v` in descending order.",
       [(r"std::sort \(", "std::sort(...)"),
        ([r"std::greater", r"\[ \] \( (int|auto|const int &|const auto &) \w+ , (int|auto|const int &|const auto &) \w+ \) \{ return \w+ > \w+",
          r"v\.rbegin \( \) , v\.rend \( \)"], "a descending comparison (std::greater<int>() or a > lambda)")],
       "std::sort(v.begin(), v.end(), std::greater<int>());\n// or: std::sort(v.rbegin(), v.rend());")
-write("Declare a function total that takes a std::vector<int> without copying it, and can't modify it, returning an int.",
+write("Declare a function `total` that takes a `std::vector<int>` without copying it, and can't modify it, returning an `int`.",
       [(r"int total \( const std::vector < int > &", "int total(const std::vector<int>& v)")],
       "int total(const std::vector<int>& v);", "const & = no copy, no modification. The usual way to pass big objects.")
-write("Move the std::string a into a new string b (without copying the characters).",
+write("Move the `std::string a` into a new string `b` (without copying the characters).",
       [(r"std::string b = std::move \( a \)|std::string b \( std::move \( a \) \)|std::string b \{ std::move \( a \) \}|auto b = std::move \( a \)",
         "std::string b = std::move(a)")],
       "std::string b = std::move(a);", "std::move just casts a to an rvalue so the move constructor is chosen; a is left valid but unspecified (usually empty).")
-write("Loop over std::map<std::string, int> m and print each key and value, using structured bindings.",
+write("Loop over `std::map<std::string, int> m` and print each key and value, using structured bindings.",
       [(r"for \( (const )?auto & ?\[ \w+ , \w+ \] : m \)", "for (const auto& [key, value] : m)"), (r"std::cout", "printing with std::cout")],
       'for (const auto& [key, value] : m)\n    std::cout << key << " " << value << "\\n";')
-write("Declare p: a pointer that can't be re-pointed, to an int x that can't be changed through it.",
+write("Declare `p`: a pointer that can't be re-pointed, to an `int x` that can't be changed through it.",
       [([r"const int \* const p = & x", r"int const \* const p = & x"], "const int* const p = &x")],
       "const int* const p = &x;", "Read right to left: p is a const pointer to an int that's const.")
-write("Check whether the value 3 is in std::vector<int> v (set bool found).",
+write("Check whether the value 3 is in `std::vector<int> v` (set `bool found`).",
       [([r"std::find \( v\.begin \( \) , v\.end \( \) , 3 \) != v\.end \( \)", r"std::ranges::find \( v , 3 \) != v\.end \( \)",
          r"std::count \( v\.begin \( \) , v\.end \( \) , 3 \)", r"std::ranges::contains \( v , 3 \)", r"std::any_of"],
         "std::find(v.begin(), v.end(), 3) != v.end()"), (r"bool found|auto found", "bool found = ...")],
       "bool found = std::find(v.begin(), v.end(), 3) != v.end();")
-write("Allocate an array of n ints on the heap, then free it (raw new/delete).",
+write("Allocate an array of `n` `int`s on the heap, then free it (raw `new`/`delete`).",
       [(r"new int \[ n \]", "new int[n]"), (r"delete \[ \] \w+", "delete[] (with brackets)")],
       "int* a = new int[n];\n// ...\ndelete[] a;", "In real code prefer std::vector<int> a(n).")
-write("Write a function template mx(a, b) that returns the larger of two values of the same type T.",
+write("Write a function template `mx(a, b)` that returns the larger of two values of the same type `T`.",
       [(r"template < (typename|class) T >", "template <typename T>"), (r"T mx \( T \w+ , T \w+ \)|T mx \( const T & \w+ , const T & \w+ \)|auto mx \(", "T mx(T a, T b)"),
        (r"return", "a return")],
       "template <typename T>\nT mx(T a, T b) { return a > b ? a : b; }")
-write("Swap the values of ints a and b using the standard library.",
+write("Swap the values of `int`s `a` and `b` using the standard library.",
       [(r"std::swap \( a , b \)", "std::swap(a, b)")], "std::swap(a, b);")
-write("Make a std::shared_ptr to an int holding 5, and a second shared_ptr q that shares ownership.",
+write("Make a `std::shared_ptr` `p` to an `int` holding 5, and a second `shared_ptr` `q` that shares ownership.",
       [(r"std::make_shared < int > \( 5 \)", "std::make_shared<int>(5)"), (r"= \w+ ;|\( \w+ \) ;", "copying it into a second shared_ptr")],
       "auto p = std::make_shared<int>(5);\nauto q = p;   // use_count() is now 2")
-write("Read a whole line of text from std::cin into the std::string line.",
+write("Read a whole line of text from `std::cin` into the `std::string line`.",
       [(r"std::getline \( std::cin , line \)", "std::getline(std::cin, line)")], "std::getline(std::cin, line);",
       "std::cin >> line stops at the first space.")
-write("Declare a class Counter with a private int count, and a public const member function get() that returns it.",
+write("Declare a class `Counter` with a private `int count`, and a public const member function `get()` that returns it.",
       [(r"class Counter", "class Counter"), (r"int count", "an int count member"), (r"public :", "a public: section"),
        (r"int get \( \) const", "int get() const")],
       "class Counter {\n    int count = 0;\npublic:\n    int get() const { return count; }\n};",
@@ -328,7 +329,7 @@ OUTPUTS = [
 
 
 def output_question():
-    code, expected, why = random.choice(OUTPUTS)
+    code, expected, why = random.choice(OUTPUTS + ALGO_OUTPUTS)
     prompt = f"What does this print?\n\n{code_block(code, 'cpp')}\n\n= ?: "
 
     def grade(response):
@@ -341,72 +342,154 @@ def output_question():
     return Question(prompt, grade)
 
 
-# ---------- general knowledge ----------
+# ---------- concepts: write code that uses the idea (checked for the key pieces) ----------
 
-def k(question, right, wrongs, why, hint=None):
-    return lambda: choice_question(question, right, wrongs, why, hint)
+def cw(task, requirements, model, why="", hint=None, forbid=()):
+    return lambda: pattern_code_question(task, requirements, model, why, hint, cpp=True, forbid=forbid)
 
 
 KNOWLEDGE = [
-    k("Pointer vs reference?", "A reference must be bound when created, can't be null, and can't be re-seated; a pointer can do all three",
-      ["They're the same thing", "References are faster pointers that can be null", "Pointers can't be changed after creation"],
-      "Use references for 'always refers to something'; pointers when it's optional (nullptr) or changes."),
-    k("What is RAII?", "Tie a resource's lifetime to an object: acquire in the constructor, release in the destructor",
-      ["A garbage collector", "A way to allocate arrays", "Runtime type information"],
-      "std::vector, std::unique_ptr, std::lock_guard, std::fstream all clean up automatically when they go out of scope."),
-    k("What does `const` after a member function's parameter list mean, as in `int get() const`?",
-      "The function promises not to modify the object (it can be called on const objects)",
-      ["The return value is const", "The function can't be overridden", "The function is evaluated at compile time"],
-      "Mark every member function that only reads as const."),
-    k("What does `virtual` do on a member function?", "Calls through a base pointer/reference run the derived class's override",
-      ["Makes the function abstract", "Makes it faster", "Prevents overriding"], "Add `override` in the derived class so the compiler checks the signature."),
-    k("What does `std::move` actually do?", "Casts its argument to an rvalue, so a move constructor/assignment can be chosen",
-      ["Moves the bytes to a new address", "Deletes the original", "Copies the object"], "The moving happens in the move constructor; std::move itself does nothing at run time."),
-    k("`unique_ptr` vs `shared_ptr`?", "unique_ptr has exactly one owner (move-only); shared_ptr counts owners and frees at zero",
-      ["shared_ptr is faster", "unique_ptr can be copied", "Both are garbage collected"], "Default to unique_ptr; use shared_ptr only for real shared ownership."),
-    k("Why `nullptr` instead of `NULL` or `0`?", "nullptr has its own pointer type, so it can't be mistaken for an int in overloads",
-      ["NULL doesn't exist in C++", "nullptr is faster", "0 can't be assigned to pointers"], "f(NULL) might call f(int); f(nullptr) calls the pointer overload."),
-    k("Stack vs heap allocation?", "Stack: automatic, freed at end of scope, fast; heap (new / make_unique): lives until freed, flexible size",
-      ["The heap is always faster", "Stack objects must be freed with delete", "They're the same memory"], "Prefer stack objects and containers; they clean up themselves."),
-    k("The rule of three/five says…", "If you write a destructor, copy constructor or copy assignment, you probably need all of them (plus the two moves)",
-      ["Classes should have at most five members", "Use at most three levels of inheritance", "Every class needs five constructors"],
-      "Better still, the rule of zero: hold resources in RAII members (vector, unique_ptr) and write none of them."),
-    k("`struct` vs `class`?", "Only the default access: struct members are public by default, class members private",
-      ["structs can't have functions", "classes can't be inherited from", "structs live on the stack, classes on the heap"],
-      "Convention: struct for plain data, class when there are invariants to protect."),
-    k("`std::endl` vs `'\\n'`?", "Both end the line, but std::endl also flushes the stream (slower in loops)", ["They're identical", "'\\n' doesn't work on Windows",
-      "std::endl adds two newlines"], "Use '\\n' by default."),
-    k("Average lookup cost: `std::map` vs `std::unordered_map`?", "map: O(log n) (sorted tree); unordered_map: O(1) average (hash table)",
-      ["Both O(1)", "map: O(1); unordered_map: O(log n)", "Both O(n)"], "map keeps keys sorted, which unordered_map doesn't."),
-    k("What does `explicit` on a constructor do?", "Prevents implicit conversions through that constructor",
-      ["Makes the constructor public", "Forces it to be inlined", "Requires all arguments"], "explicit Meters(double) stops a plain double silently becoming Meters."),
-    k("What happens on signed int overflow?", "Undefined behavior: the compiler may assume it never happens",
-      ["It wraps around like unsigned", "It throws an exception", "It saturates at INT_MAX"], "Unsigned overflow is defined (wraps); signed isn't."),
-    k("What does `auto&` give you in `for (auto& x : v)`?", "A reference to each element, so you can modify v and avoid copies",
-      ["A copy of each element", "A pointer to each element", "A const view"], "Use const auto& to read without copying."),
-    k("When can a `std::vector`'s references/iterators become invalid?", "When it reallocates (e.g. push_back beyond capacity) or elements are erased/inserted before them",
-      ["Never", "Only when the vector is destroyed", "Every time you read an element"], "reserve() up front if you need stable addresses while adding."),
-    k("What's a header file's `#pragma once` (or include guard) for?", "Stops the same header being included twice in one translation unit",
-      ["Makes the header compile faster on first include only", "Marks the main file", "Links the library"], "Double inclusion would redefine classes."),
-    k("What does `= delete` do on a function?", "Makes any call to it a compile error (e.g. to forbid copying)", ["Deletes the object", "Frees its memory", "Makes it virtual"],
-      "e.g. Widget(const Widget&) = delete; makes Widget non-copyable."),
-    k("What is a pure virtual function (`virtual void f() = 0;`)?", "A function with no base implementation; the class becomes abstract",
-      ["A function that can't be overridden", "A function returning 0", "A static function"], "Derived classes must override it before they can be instantiated."),
-    k("What does `constexpr` mean for a variable or function?", "It can be evaluated at compile time", ["It's a constant pointer",
-      "It's evaluated lazily", "It can't be called at run time"], "constexpr functions can still run at run time when given run-time arguments."),
-    k("lvalue vs rvalue, roughly?", "An lvalue has a name/address you can refer to again; an rvalue is a temporary", ["lvalues are on the left of every =",
-      "rvalues are read-only references", "They're two kinds of pointers"], "Move semantics let you steal from rvalues because nobody else can see them."),
-    k("What does `&` mean in each?\n`int& r = x;`   `int* p = &x;`   `a & b`", "reference type; address-of; bitwise AND",
-      ["address-of; reference; logical AND", "all three mean reference", "pointer; address-of; logical AND"], "Same symbol, three jobs depending on context."),
-    k("What does `*p++` do (`p` is an `int*`)?", "Reads the int p points at, then advances p to the next int", ["Increments the int p points at",
-      "Advances p, then reads", "Doubles the value"], "Postfix ++ binds tighter than *; to increment the value write (*p)++."),
+    cw("Write `void reset(int& x)` that sets the caller's variable to 0.",
+       [(r"void reset \( int & \w+ \)", "void reset(int& x)"), (r"\b\w+ = 0", "assigning 0 through the reference")],
+       "void reset(int& x) { x = 0; }",
+       "A reference parameter is another name for the caller's variable; a plain int parameter would be a copy."),
+    cw("Write `void reset_ptr(int* p)` that sets the int `p` points at to 0, but only if `p` isn't null.",
+       [(r"void reset_ptr \( int \* p \)", "void reset_ptr(int* p)"),
+        ([r"if \( p \)", r"if \( p != nullptr \)", r"if \( nullptr != p \)", r"if \( p != NULL \)", r"if \( !p \) return"], "a null check: if (p)"),
+        (r"\* p = 0", "*p = 0")],
+       "void reset_ptr(int* p) {\n    if (p != nullptr) *p = 0;\n}",
+       "Unlike a reference, a pointer can be null, so check before dereferencing. Use nullptr (not NULL or 0) for 'no object'."),
+    cw("Write an RAII class `File`: its constructor takes a `std::FILE* f` and stores it; its destructor calls "
+       "`std::fclose` on it (if it isn't null).",
+       [(r"(class|struct) File", "class File"), (r"File \( std::FILE \* \w+ \)", "a constructor File(std::FILE* f)"),
+        (r"~File \( \)", "a destructor ~File()"), (r"std::fclose \(", "std::fclose(...) in the destructor")],
+       "class File {\n    std::FILE* f;\npublic:\n    explicit File(std::FILE* f) : f(f) {}\n    ~File() { if (f) std::fclose(f); }\n};",
+       "RAII: the constructor acquires, the destructor releases. The destructor runs on every exit from the scope, "
+       "including exceptions, so the file can't leak."),
+    cw("Inside `struct Circle { double r; ... };`, add a member function `area()` returning `3.14159 * r * r` that can be "
+       "called on a `const Circle`.",
+       [(r"double area \( \) const", "double area() const"), (r"r \* r", "r * r")],
+       "struct Circle {\n    double r;\n    double area() const { return 3.14159 * r * r; }\n};",
+       "const after the parameter list promises not to modify the object, so the function is allowed on const objects."),
+    cw("Write `struct Shape` with a `virtual double area() const` returning 0 and a virtual destructor, and "
+       "`struct Square : Shape` with a `double side` member that overrides `area` (mark it `override`).",
+       [(r"virtual double area \( \) const", "virtual double area() const in Shape"), (r"virtual ~Shape \( \)", "virtual ~Shape()"),
+        (r"struct Square : (public )?Shape", "struct Square : Shape"), (r"double side", "double side"),
+        (r"double area \( \) const override", "double area() const override")],
+       "struct Shape {\n    virtual double area() const { return 0; }\n    virtual ~Shape() = default;\n};\n"
+       "struct Square : Shape {\n    double side = 0;\n    double area() const override { return side * side; }\n};",
+       "virtual makes calls through a Shape& or Shape* run the derived version; override makes the compiler check that "
+       "you really override something."),
+    cw("Write the move constructor of `struct Buffer { std::vector<int> data; };`: it steals `other.data` instead of "
+       "copying it, and is `noexcept`.",
+       [(r"Buffer \( Buffer && \w+ \) noexcept", "Buffer(Buffer&& other) noexcept"), (r"std::move \( \w+\.data \)", "std::move(other.data)")],
+       "struct Buffer {\n    std::vector<int> data;\n    Buffer(Buffer&& other) noexcept : data(std::move(other.data)) {}\n};",
+       "std::move only casts to an rvalue; it's the vector's move constructor that steals the buffer. noexcept lets "
+       "std::vector move (not copy) Buffers when it grows."),
+    cw("Transfer ownership of `std::unique_ptr<int> a` into a new `std::unique_ptr<int> b`.",
+       [([r"(auto|std::unique_ptr < int >) b = std::move \( a \)", r"std::unique_ptr < int > b \( std::move \( a \) \)",
+          r"std::unique_ptr < int > b \{ std::move \( a \) \}"], "b = std::move(a)")],
+       "std::unique_ptr<int> b = std::move(a);   // a is now nullptr",
+       "A unique_ptr has exactly one owner, so it can't be copied, only moved. (A shared_ptr can be copied: it counts owners.)",
+       forbid=[(r"b = a ;|b \( a \)|b \{ a \}", "unique_ptr can't be copied (that would make two owners); move it")]),
+    cw("With `struct Point { int x, y; };`, make `a` on the stack holding {1, 2}, and `b` on the heap holding {3, 4}, "
+       "owned by a `std::unique_ptr`.",
+       [([r"Point a \{ 1 , 2 \}", r"Point a = \{ 1 , 2 \}", r"Point a \( 1 , 2 \)"], "Point a{1, 2} (a stack variable)"),
+        ([r"std::make_unique < Point > \(", r"std::unique_ptr < Point > b \( new Point"], "std::make_unique<Point>(...)")],
+       "Point a{1, 2};\nauto b = std::make_unique<Point>(Point{3, 4});",
+       "a lives on the stack and dies at the end of the scope; b's Point lives on the heap and is deleted when the "
+       "unique_ptr is destroyed. (std::make_unique<Point>(3, 4) also works in C++20.)"),
+    cw("Make `class NoCopy` non-copyable: give it a public default constructor and `= delete` its copy constructor and "
+       "copy assignment operator.",
+       [(r"NoCopy \( const NoCopy & \) = delete", "NoCopy(const NoCopy&) = delete"),
+        (r"NoCopy & operator= \( const NoCopy & \) = delete", "NoCopy& operator=(const NoCopy&) = delete"),
+        (r"public :", "public: (class members are private by default)")],
+       "class NoCopy {\npublic:\n    NoCopy() = default;\n    NoCopy(const NoCopy&) = delete;\n    NoCopy& operator=(const NoCopy&) = delete;\n};",
+       "= delete makes any use a compile error. Rule of three/five: if a class manages a resource, decide about the "
+       "destructor, copy constructor, copy assignment (and the two moves) together."),
+    cw("Declare `struct Point` with `int x, y;` (public) and `class Account` with `double balance;` (private), without "
+       "writing any `public:` or `private:` labels.",
+       [(r"struct Point \{", "struct Point { ... }"), (r"int x , y ;|int x ; int y ;", "int x, y;"),
+        (r"class Account \{ double balance ; \}", "class Account { double balance; }")],
+       "struct Point { int x, y; };\nclass Account { double balance; };",
+       "The only difference between struct and class is the default access: public for struct, private for class.",
+       forbid=[(r"public :|private :", "the point is to rely on the defaults, without access labels")]),
+    cw("Print the numbers 0 to n - 1, one per line, without flushing the stream on every line.",
+       [(r"for \(", "a for loop"), (r"std::cout << \w+ << ['\"]\\n['\"]", "std::cout << i << '\\n'")],
+       "for (int i = 0; i < n; ++i)\n    std::cout << i << '\\n';",
+       "std::endl writes '\\n' AND flushes; flushing on every line is slow when printing a lot.",
+       forbid=[(r"std::endl", "std::endl flushes the stream every line; use '\\n'")]),
+    cw("With `std::unordered_map<std::string, int> ages`, set ages[\"ann\"] to 31, then set `bool has_bob` to whether "
+       "\"bob\" is a key, without inserting it.",
+       [(r"ages \[ \"ann\" \] = 31", "ages[\"ann\"] = 31"),
+        ([r"bool has_bob = ages\.find \( \"bob\" \) != ages\.end \( \)", r"bool has_bob = ages\.count \( \"bob\" \)",
+          r"bool has_bob = ages\.contains \( \"bob\" \)"], "ages.find(\"bob\") != ages.end()")],
+       "ages[\"ann\"] = 31;\nbool has_bob = ages.find(\"bob\") != ages.end();   // or ages.contains(\"bob\") in C++20",
+       "unordered_map is a hash table: O(1) average lookups (std::map is a sorted tree: O(log n)).",
+       forbid=[(r"ages \[ \"bob\" \]", "ages[\"bob\"] would insert \"bob\" with value 0")]),
+    cw("Write `struct Meters` with a `double value` and an `explicit` constructor from `double` "
+       "(so `Meters m = 5.0;` won't compile, but `Meters m(5.0);` will).",
+       [(r"explicit Meters \( double \w+ \)", "explicit Meters(double v)"), (r"double value", "double value")],
+       "struct Meters {\n    double value;\n    explicit Meters(double v) : value(v) {}\n};",
+       "explicit stops the constructor being used for silent conversions, like passing 5.0 where a Meters is expected."),
+    cw("`a` and `b` are ints that may be near `INT_MAX`. Set `long long sum` to their exact sum.",
+       [([r"long long sum = static_cast < long long > \( (a|b) \)", r"long long sum = \( long long \) ?\(? ?(a|b)",
+          r"long long sum = 1LL \* (a|b)", r"long long sum = (a|b) \+ static_cast < long long > \(", r"long long sum = (a|b) \+ \( long long \)",
+          r"long long sum = (a|b) \+ 0LL"], "converting one operand to long long BEFORE adding")],
+       "long long sum = static_cast<long long>(a) + b;",
+       "a + b is computed in int, and signed overflow is undefined behavior, before any conversion to long long happens.",
+       forbid=[(r"long long sum = a \+ b ;|long long sum = b \+ a ;", "a + b is added as ints first, so it can overflow")]),
+    cw("Print every string in `std::vector<std::string> names`, one per line, without copying any of them, using a range-for loop.",
+       [(r"for \( const (auto|std::string) & \w+ : names \)", "for (const auto& name : names)"), (r"std::cout <<", "printing with std::cout")],
+       "for (const auto& name : names)\n    std::cout << name << '\\n';",
+       "auto& binds a reference to each element (no copy); const says you won't change them.",
+       forbid=[(r"for \( (const )?(auto|std::string) \w+ :", "without &, each string is copied")]),
+    cw("Remove every negative number from `std::vector<int> v`, using `std::remove_if` with `erase` (or C++20's `std::erase_if`).",
+       [([r"v\.erase \( std::remove_if \( v\.begin \( \) , v\.end \( \) ,", r"std::erase_if \( v ,"], "v.erase(std::remove_if(...), v.end())"),
+        (r"< 0", "a negative test (x < 0)")],
+       "v.erase(std::remove_if(v.begin(), v.end(), [](int x) { return x < 0; }), v.end());",
+       "Erasing inside a loop invalidates the iterator you're on; remove_if moves the kept items forward in one pass, then "
+       "erase trims the tail once."),
+    cw("Write the include guard for a header `point.h` around `struct Point { int x, y; };` so it can't be included twice "
+       "in one file (`#ifndef` style, or `#pragma once`).",
+       [([r"#ifndef (\w+)[\s\S]*#define \1[\s\S]*#endif", r"#pragma once"], "#ifndef POINT_H / #define POINT_H / ... / #endif"),
+        (r"struct Point", "the struct inside the guard")],
+       "#ifndef POINT_H\n#define POINT_H\n\nstruct Point { int x, y; };\n\n#endif",
+       "Without it, including point.h twice (directly or through other headers) redefines Point: a compile error."),
+    cw("Declare an abstract `struct Animal` with a pure virtual `std::string sound() const` and a virtual destructor.",
+       [(r"virtual std::string sound \( \) const = 0 ;", "virtual std::string sound() const = 0;"), (r"virtual ~Animal \( \)", "virtual ~Animal()")],
+       "struct Animal {\n    virtual std::string sound() const = 0;\n    virtual ~Animal() = default;\n};",
+       "= 0 makes the function pure virtual and the class abstract: you can't create an Animal, only derived classes that override sound()."),
+    cw("Write a `constexpr` function `square(int x)`, and use it to size an array `arr` with `square(4)` elements.",
+       [(r"constexpr int square \( int \w+ \)", "constexpr int square(int x)"), (r"int arr \[ square \( 4 \) \]", "int arr[square(4)]")],
+       "constexpr int square(int x) { return x * x; }\nint arr[square(4)];",
+       "constexpr lets the call run at compile time, and array sizes must be compile-time constants."),
+    cw("Write two overloads of `void take(...)`: one for lvalues (`const std::string&`) that copies into a local "
+       "`std::string kept`, and one for rvalues (`std::string&&`) that moves into it.",
+       [(r"void take \( const std::string & \w+ \)", "void take(const std::string& s)"),
+        (r"void take \( std::string && \w+ \)", "void take(std::string&& s)"), (r"std::move \( \w+ \)", "std::move in the && version")],
+       "void take(const std::string& s) { std::string kept = s; }\nvoid take(std::string&& s) { std::string kept = std::move(s); }",
+       "An lvalue has a name you can use again, so it's copied; an rvalue is a temporary nobody else can see, so it's safe to steal from."),
+    cw("Write `void swap_ints(int& a, int& b)` that swaps the caller's two ints through the references (no `std::swap`).",
+       [(r"void swap_ints \( int & a , int & b \)", "void swap_ints(int& a, int& b)"), (r"int \w+ = (a|b) ;", "a temporary: int tmp = a;"),
+        (r"\ba = b ;|\bb = a ;", "assigning one to the other")],
+       "void swap_ints(int& a, int& b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}",
+       "In a declaration, & makes a reference; in an expression, &x takes an address and a & b is bitwise AND.",
+       forbid=[(r"\bstd::swap \(", "write the swap yourself")]),
+    cw("`p` points at the first of `n` ints. Add them all into `int total` using pointer arithmetic only (no `[]`).",
+       [(r"int total = 0", "int total = 0"), ([r"\* ?p \+\+", r"\* ?\( ?p \+ \w+ ?\)", r"\* ?p ;[\s\S]*\+\+ ?p"], "*p++ (read, then advance)")],
+       "int total = 0;\nfor (int i = 0; i < n; ++i)\n    total += *p++;",
+       "*p++ reads the int p points at, then moves p to the next int (postfix ++ binds tighter than *, but returns the old pointer).",
+       forbid=[(r"p \[", "use pointer arithmetic, not p[i]")]),
 ]
 
 
 # ---------- mode entry point ----------
 
 def cpp_question():
-    kind = random.choices(["bug", "write", "output", "knowledge"], weights=[3, 3, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept"], weights=[3, 3, 4, 3, 3])[0]
+    if kind == "algorithm":
+        return algorithm_question()
     if kind == "bug":
         return bug()
     if kind == "write":

@@ -1,19 +1,26 @@
 {
- "version": "57da3537edaa",
+ "version": "d6437f57524e",
  "files": [
   "algebra.py",
+  "annotated_cpp.py",
+  "annotated_python.py",
+  "annotated_pytorch.py",
   "calculus.py",
   "coding.py",
   "combinatorics.py",
+  "cpp_algorithms.py",
   "cpp_questions.py",
   "diffeq.py",
   "games.py",
   "linalg.py",
   "main.py",
+  "python_algorithms.py",
   "python_questions.py",
+  "pytorch_modules.py",
   "pytorch_questions.py",
   "question.py",
   "rich.py",
+  "runner.py",
   "typing_questions.py",
   "web_api.py"
  ]

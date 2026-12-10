@@ -1,9 +1,12 @@
 """Python mode: find the bug, write a few lines (run against tests), what does this print, and general knowledge."""
+import inspect
 import random
 from collections import Counter
 
-from coding import bug_question, choice_question, output_question, pick, python_code_question, short_question
+from coding import (bug_question, call_limited, output_question, pattern_code_question, pick, python_code_question,
+                    short_question)
 from rich import code_block
+from python_algorithms import algorithm_question
 from question import ask_in_terminal
 
 # ---------- find the bug ----------
@@ -188,8 +191,8 @@ def bug():
 
 def write_reverse_words():
     return python_code_question(
-        "Given a string s, set result to s with the order of its words reversed.\n"
-        "e.g. s = 'the quick fox' -> result = 'fox quick the'",
+        "Given a string `s`, set `result` to `s` with the order of its words reversed.\n"
+        "e.g. `s = 'the quick fox'` -> `result = 'fox quick the'`",
         [{"s": "the quick fox"}, {"s": "one"}, {"s": "a b c d"}],
         lambda ns, c: ns.get("result") == " ".join(c["s"].split()[::-1]),
         'result = " ".join(s.split()[::-1])',
@@ -198,7 +201,7 @@ def write_reverse_words():
 
 def write_word_counts():
     return python_code_question(
-        "Given a list words, set counts to a dict mapping each word to how many times it appears.",
+        "Given a list `words`, set `counts` to a dict mapping each word to how many times it appears.",
         [{"words": ["a", "b", "a", "c", "a"]}, {"words": []}, {"words": ["x"]}],
         lambda ns, c: dict(ns.get("counts", {"_": 0})) == dict(Counter(c["words"])),
         "counts = {}\nfor w in words:\n    counts[w] = counts.get(w, 0) + 1\n\n# or: from collections import Counter; counts = Counter(words)",
@@ -207,7 +210,7 @@ def write_word_counts():
 
 def write_even_squares():
     return python_code_question(
-        "Given a list nums, set result to a list of the squares of the even numbers, in order (one line).",
+        "Given a list `nums`, set `result` to a list of the squares of the even numbers, in order (one line).",
         [{"nums": [1, 2, 3, 4, 5, 6]}, {"nums": [-2, 7]}, {"nums": []}],
         lambda ns, c: ns.get("result") == [n * n for n in c["nums"] if n % 2 == 0],
         "result = [n * n for n in nums if n % 2 == 0]",
@@ -216,8 +219,8 @@ def write_even_squares():
 
 def write_merge_dicts():
     return python_code_question(
-        "Given dicts a and b, set merged to a new dict with both; where a key is in both, b's value wins. "
-        "Don't change a or b.",
+        "Given dicts `a` and `b`, set `merged` to a new dict with both; where a key is in both, `b`'s value wins. "
+        "Don't change `a` or `b`.",
         [{"a": {"x": 1, "y": 2}, "b": {"y": 3, "z": 4}}, {"a": {}, "b": {"k": 0}}],
         lambda ns, c: ns.get("merged") == {**c["a"], **c["b"]} and ns.get("a") == c["a"],
         "merged = {**a, **b}\n# or: merged = a | b   (Python 3.9+)",
@@ -226,7 +229,7 @@ def write_merge_dicts():
 
 def write_flatten():
     return python_code_question(
-        "Given a list of lists rows, set flat to a single list with all the items in order.",
+        "Given a list of lists `rows`, set `flat` to a single list with all the items in order.",
         [{"rows": [[1, 2], [3], [], [4, 5]]}, {"rows": []}],
         lambda ns, c: ns.get("flat") == [x for r in c["rows"] for x in r],
         "flat = [x for row in rows for x in row]",
@@ -235,7 +238,7 @@ def write_flatten():
 
 def write_palindrome():
     return python_code_question(
-        "Write a function is_palindrome(s) that returns True if s reads the same backwards, ignoring case.",
+        "Write a function `is_palindrome(s)` that returns `True` if `s` reads the same backwards, ignoring case.",
         [{}],
         lambda ns, c: all(ns["is_palindrome"](s) == (s.lower() == s.lower()[::-1])
                           for s in ["Racecar", "abc", "", "Aa", "abca"]),
@@ -245,7 +248,7 @@ def write_palindrome():
 
 def write_sort_by_age():
     return python_code_question(
-        "Given people, a list of (name, age) tuples, set result to the list sorted by age, oldest first.",
+        "Given `people`, a list of `(name, age)` tuples, set `result` to the list sorted by age, oldest first.",
         [{"people": [("ann", 31), ("bo", 22), ("cy", 45)]}, {"people": [("x", 1)]}],
         lambda ns, c: [a for _, a in ns.get("result", [])] == sorted((a for _, a in c["people"]), reverse=True)
         and sorted(ns.get("result", [])) == sorted(c["people"]),
@@ -255,7 +258,7 @@ def write_sort_by_age():
 
 def write_dedupe():
     return python_code_question(
-        "Given a list xs, set result to xs with duplicates removed, keeping the first occurrence order.",
+        "Given a list `xs`, set `result` to `xs` with duplicates removed, keeping the first occurrence order.",
         [{"xs": [3, 1, 3, 2, 1]}, {"xs": []}, {"xs": ["a", "a"]}],
         lambda ns, c: ns.get("result") == list(dict.fromkeys(c["xs"])),
         "result = list(dict.fromkeys(xs))\n\n# or:\nseen = set()\nresult = [x for x in xs if not (x in seen or seen.add(x))]",
@@ -264,7 +267,7 @@ def write_dedupe():
 
 def write_argmax():
     return python_code_question(
-        "Given a non-empty list nums, set idx to the index of the largest value (the first one if tied).",
+        "Given a non-empty list `nums`, set `idx` to the index of the largest value (the first one if tied).",
         [{"nums": [3, 9, 2, 9]}, {"nums": [-5]}, {"nums": [1, 2, 3]}],
         lambda ns, c: ns.get("idx") == c["nums"].index(max(c["nums"])),
         "idx = max(range(len(nums)), key=lambda i: nums[i])\n# or: idx = nums.index(max(nums))",
@@ -273,7 +276,7 @@ def write_argmax():
 
 def write_invert():
     return python_code_question(
-        "Given a dict d whose values are all different, set inv to the dict mapping each value back to its key.",
+        "Given a dict `d` whose values are all different, set `inv` to the dict mapping each value back to its key.",
         [{"d": {"a": 1, "b": 2}}, {"d": {}}],
         lambda ns, c: ns.get("inv") == {v: k for k, v in c["d"].items()},
         "inv = {v: k for k, v in d.items()}",
@@ -282,7 +285,7 @@ def write_invert():
 
 def write_fib():
     return python_code_question(
-        "Write fib(n) returning a list of the first n Fibonacci numbers: fib(6) -> [0, 1, 1, 2, 3, 5].",
+        "Write `fib(n)` returning a list of the first `n` Fibonacci numbers: `fib(6)` -> `[0, 1, 1, 2, 3, 5]`.",
         [{}],
         lambda ns, c: [ns["fib"](n) for n in (0, 1, 2, 6)] == [[], [0], [0, 1], [0, 1, 1, 2, 3, 5]],
         "def fib(n):\n    out, a, b = [], 0, 1\n    for _ in range(n):\n        out.append(a)\n        a, b = b, a + b\n    return out",
@@ -291,8 +294,8 @@ def write_fib():
 
 def write_chunks():
     return python_code_question(
-        "Write chunks(xs, n) returning a list of consecutive pieces of xs of length n (the last may be shorter).\n"
-        "chunks([1, 2, 3, 4, 5], 2) -> [[1, 2], [3, 4], [5]]",
+        "Write `chunks(xs, n)` returning a list of consecutive pieces of `xs` of length `n` (the last may be shorter).\n"
+        "`chunks([1, 2, 3, 4, 5], 2)` -> `[[1, 2], [3, 4], [5]]`",
         [{}],
         lambda ns, c: ns["chunks"]([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]] and ns["chunks"]([], 3) == []
         and ns["chunks"]([1, 2, 3], 3) == [[1, 2, 3]],
@@ -302,7 +305,7 @@ def write_chunks():
 
 def write_zip_dict():
     return python_code_question(
-        "Given lists names and scores of equal length, set table to a dict mapping each name to its score.",
+        "Given lists `names` and `scores` of equal length, set `table` to a dict mapping each name to its score.",
         [{"names": ["ann", "bo"], "scores": [90, 75]}, {"names": [], "scores": []}],
         lambda ns, c: ns.get("table") == dict(zip(c["names"], c["scores"])),
         "table = dict(zip(names, scores))",
@@ -311,7 +314,7 @@ def write_zip_dict():
 
 def write_transpose():
     return python_code_question(
-        "Given a matrix m (a list of equal-length rows), set t to its transpose as a list of lists.",
+        "Given a matrix `m` (a list of equal-length rows), set `t` to its transpose as a list of lists.",
         [{"m": [[1, 2, 3], [4, 5, 6]]}, {"m": [[7]]}],
         lambda ns, c: [list(r) for r in ns.get("t", [])] == [list(col) for col in zip(*c["m"])],
         "t = [list(col) for col in zip(*m)]",
@@ -320,7 +323,7 @@ def write_transpose():
 
 def write_sort_key():
     return python_code_question(
-        "Set key to a function so that sorted(words, key=key) sorts by length, and alphabetically among equal lengths.",
+        "Set `key` to a function so that `sorted(words, key=key)` sorts by length, and alphabetically among equal lengths.",
         [{"words": ["pear", "fig", "apple", "kiwi", "date"]}],
         lambda ns, c: sorted(c["words"], key=ns["key"]) == sorted(c["words"], key=lambda w: (len(w), w)),
         "key = lambda w: (len(w), w)",
@@ -329,7 +332,7 @@ def write_sort_key():
 
 def write_count_vowels():
     return python_code_question(
-        "Given a string s, set n to the number of vowels (a, e, i, o, u, either case) in it.",
+        "Given a string `s`, set `n` to the number of vowels (a, e, i, o, u, either case) in it.",
         [{"s": "Hello World"}, {"s": ""}, {"s": "AEIOUxyz"}],
         lambda ns, c: ns.get("n") == sum(ch in "aeiouAEIOU" for ch in c["s"]),
         'n = sum(ch in "aeiou" for ch in s.lower())',
@@ -338,7 +341,7 @@ def write_count_vowels():
 
 def write_running_total():
     return python_code_question(
-        "Given a list nums, set totals to the running totals: [1, 2, 3] -> [1, 3, 6].",
+        "Given a list `nums`, set `totals` to the running totals: `[1, 2, 3]` -> `[1, 3, 6]`.",
         [{"nums": [1, 2, 3]}, {"nums": []}, {"nums": [5, -5, 5]}],
         lambda ns, c: list(ns.get("totals", [None])) == [sum(c["nums"][:i + 1]) for i in range(len(c["nums"]))],
         "from itertools import accumulate\ntotals = list(accumulate(nums))\n\n# or a loop keeping a running sum",
@@ -347,7 +350,7 @@ def write_running_total():
 
 def write_decorator():
     return python_code_question(
-        "Write a decorator twice so that a function decorated with @twice runs two times per call "
+        "Write a decorator `twice` so that a function decorated with `@twice` runs two times per call "
         "(and returns the second result).",
         [{}],
         lambda ns, c: check_twice(ns["twice"]),
@@ -455,83 +458,212 @@ def out_fixed():
 OUTPUT = [out_slice, out_slice, out_floor_mod, out_fstring, out_fixed, out_fixed, out_fixed, out_fixed]
 
 
-# ---------- general knowledge ----------
-
-def k(question, right, wrongs, why, hint=None):
-    return lambda: choice_question(question, right, wrongs, why, hint)
-
+# ---------- concepts: write code that uses the idea (run against tests) ----------
 
 def s(question, answers, why, hint=None):
     return lambda: short_question(question, answers, why, hint)
 
 
-KNOWLEDGE = [
+def concept(task, check, model, hint=None, cases=None, forbid=(), require=()):
+    return lambda: python_code_question(task, cases or [{}], check, model, hint, forbid=forbid, require=require)
+
+
+def check_same_object(ns, case):
+    f, x = ns["same_object"], [1]
+    if call_limited(f, [1], [1]) is not False:
+        return "`same_object([1], [1])` should be False: equal values, but two separate lists."
+    return call_limited(f, x, x) is True and call_limited(f, None, None) is True
+
+
+def check_temp(ns, case):
+    Temp = ns["Temp"]
+
+    class Sub(Temp):
+        pass
+
+    t = Temp.from_fahrenheit(212)
+    return (abs(t.celsius - 100) < 1e-9 and type(t) is Temp and type(Sub.from_fahrenheit(32)) is Sub
+            and Temp.c_to_f(100) == 212 and Temp(5).c_to_f(0) == 32)
+
+
+def check_tracker(ns, case):
+    Tracker = ns["Tracker"]
+    t = Tracker()
+    with t as got:
+        pass
+    if not (got is t and t.entered and t.exited):
+        return "`with Tracker() as t` should give back the object itself, with `entered` and `exited` set."
+    t2 = Tracker()
+    try:
+        with t2:
+            raise ValueError("boom")
+    except ValueError:
+        return True if t2.exited else "`__exit__` should still set `exited` when the block raises."
+    return "An exception inside the block was swallowed: `__exit__` must return False (or None)."
+
+
+def check_countdown(ns, case):
+    f = ns["countdown"]
+    if not inspect.isgeneratorfunction(f):
+        return "`countdown` should be a generator function (use `yield`)."
+    return list(call_limited(lambda: list(f(3)))) == [3, 2, 1] and list(f(0)) == []
+
+
+def check_counter(ns, case):
+    make = ns["make_counter"]
+    c = make()
+    return [c(), c(), c()] == [1, 2, 3] and make()() == 1
+
+
+def check_connect(ns, case):
+    f = ns["connect"]
+    if f("a") != ("a", 80, 5) or f("a", port=1) != ("a", 1, 5) or f("h", timeout=9) != ("h", 80, 9):
+        return "`connect` should return `(host, port, timeout)` with defaults 80 and 5."
+    try:
+        f("a", 1)
+    except TypeError:
+        return True
+    return "`connect(\"a\", 1)` worked, but `port` should be keyword-only (put a bare `*` before it)."
+
+
+def check_describe(ns, case):
+    f = ns["describe"]
+    return (f(None) == "missing" and all(f(v) == "present" for v in (0, "", [], False, "x"))
+            or "0, '', [] and False aren't None, so they should all give 'present'.")
+
+
+def check_dataclass(ns, case):
+    import dataclasses
+    P = ns["Point"]
+    return (dataclasses.is_dataclass(P) and P(1.0, 2.0) == P(1.0, 2.0) and P().x == 0.0 and P(y=3.0).y == 3.0
+            and repr(P(1.0, 2.0)) == "Point(x=1.0, y=2.0)")
+
+
+CONCEPTS = [
+    concept("Write `same_object(a, b)` that returns `True` only when `a` and `b` are the very same object "
+            "(two equal but separate lists should give `False`).", check_same_object,
+            "def same_object(a, b):\n    return a is b", "== compares values; which operator compares identity?"),
+    concept("Given lists `words` and `banned`, set `allowed` to the words that aren't banned, in order. "
+            "Make a set from `banned` first, so each check is O(1) instead of a scan of the list.",
+            lambda ns, c: ns.get("allowed") == [w for w in c["words"] if w not in c["banned"]],
+            "banned_set = set(banned)\nallowed = [w for w in words if w not in banned_set]",
+            "x in a_set is a hash lookup; x in a_list checks every item.",
+            cases=[{"words": ["a", "b", "c", "b"], "banned": ["b", "z"]}, {"words": [], "banned": ["q"]}, {"words": ["x"], "banned": []}],
+            require=[(r"\bset\s*\(|\{\s*\*|\{[^:{}]+\bfor\b[^:{}]+\}", "Turn banned into a set first: set(banned).")]),
+    concept("Write class `Temp`: `__init__(self, celsius)` stores `self.celsius`; a `@classmethod` `from_fahrenheit(cls, f)` "
+            "returns a new instance (built with `cls`, so subclasses get their own type); a `@staticmethod` `c_to_f(c)` "
+            "returns `c * 9 / 5 + 32`.", check_temp,
+            "class Temp:\n    def __init__(self, celsius):\n        self.celsius = celsius\n\n    @classmethod\n"
+            "    def from_fahrenheit(cls, f):\n        return cls((f - 32) * 5 / 9)\n\n    @staticmethod\n    def c_to_f(c):\n"
+            "        return c * 9 / 5 + 32",
+            "A classmethod receives the class as its first argument; a staticmethod receives nothing extra."),
+    concept("Write a context manager class `Tracker` (no constructor needed): `__enter__` sets `self.entered = True` and "
+            "returns `self`; `__exit__` sets `self.exited = True` and doesn't swallow exceptions.", check_tracker,
+            "class Tracker:\n    def __enter__(self):\n        self.entered = True\n        return self\n\n"
+            "    def __exit__(self, exc_type, exc_value, traceback):\n        self.exited = True\n        return False",
+            "__exit__ gets (exc_type, exc_value, traceback); returning True would hide the exception."),
+    concept("Write a generator `countdown(n)` that yields `n`, `n - 1`, ..., `1`.", check_countdown,
+            "def countdown(n):\n    while n > 0:\n        yield n\n        n -= 1", "yield inside a loop."),
+    concept("Add every item of list `ys` to the end of list `xs`, in place, with one method call (`xs` should get longer "
+            "by `len(ys)`, not gain a nested list).",
+            lambda ns, c: ns.get("xs") == c["xs"] + c["ys"], "xs.extend(ys)",
+            "append adds its argument as ONE item.", cases=[{"xs": [1, 2], "ys": [3, 4]}, {"xs": [], "ys": [5]}],
+            forbid=[(r"\.append\s*\(\s*ys\s*\)", "xs.append(ys) adds the whole list as one item: [1, 2, [3, 4]].")],
+            require=[(r"\.extend\s*\(|\+=", "Use the list method that adds each item: xs.extend(ys).")]),
+    concept("`coords` is a list like `[3, 4]`. Lists can't be dict keys (they're mutable, so unhashable). Set `seen` to a dict "
+            "mapping an immutable version of `coords` to `True`.",
+            lambda ns, c: ns.get("seen") == {tuple(c["coords"]): True}, "seen = {tuple(coords): True}",
+            "Which built-in sequence type is immutable?", cases=[{"coords": [3, 4]}, {"coords": [0, -1, 2]}]),
+    concept("Write `main()` returning `'ran'`, then call it at the bottom of the file, but only when the file is run "
+            "directly (not when it's imported).",
+            lambda ns, c: ns["main"]() == "ran",
+            "def main():\n    return 'ran'\n\nif __name__ == \"__main__\":\n    main()",
+            "Python sets __name__ to \"__main__\" for the file you run.",
+            require=[(r"if\s+__name__\s*==\s*['\"]__main__['\"]\s*:", "Guard the call with: if __name__ == \"__main__\":")]),
+    concept("Given a non-empty dict `d`, set `first_key` to the key that was inserted first (dicts keep insertion order "
+            "since Python 3.7).",
+            lambda ns, c: ns.get("first_key") == next(iter(c["d"])), "first_key = next(iter(d))\n# or: first_key = list(d)[0]",
+            "Iterating a dict gives its keys in insertion order.",
+            cases=[{"d": {"b": 2, "a": 1, "c": 3}}, {"d": {"z": 0}}]),
+    concept("Write a recursive `fib(n)` (`fib(0)` is 0, `fib(1)` is 1) and decorate it with `functools.lru_cache` so "
+            "`fib(80)` returns instantly.",
+            lambda ns, c: ns["fib"](10) == 55 and call_limited(ns["fib"], 80) == 23416728348467685,
+            "from functools import lru_cache\n\n@lru_cache(maxsize=None)\ndef fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)",
+            "Without the cache, fib(80) makes about 10^16 calls.",
+            require=[(r"lru_cache|functools\.cache|@cache\b", "Decorate fib with @functools.lru_cache.")]),
+    concept("Make a `@dataclass` named `Point` with float fields `x` and `y`, both defaulting to `0.0`.", check_dataclass,
+            "from dataclasses import dataclass\n\n@dataclass\nclass Point:\n    x: float = 0.0\n    y: float = 0.0",
+            "Fields are class-level annotations: name: type = default."),
+    concept("Write `make_counter()`, returning a function that returns 1, 2, 3, ... on successive calls (each new counter "
+            "starts again at 1). Keep the count in a variable of `make_counter`, not a global.", check_counter,
+            "def make_counter():\n    count = 0\n    def step():\n        nonlocal count\n        count += 1\n        return count\n    return step",
+            "The inner function needs to rebind a variable of the enclosing function.",
+            require=[(r"\bnonlocal\b", "Use nonlocal so the inner function can update the enclosing variable.")]),
+    concept("`grid` is a list of lists. Set `clone` to a copy of it where changing `clone[0][0]` won't change `grid` "
+            "(`grid[:]` isn't enough: that's a shallow copy).",
+            lambda ns, c: ns.get("clone") == ns["grid"] and ns["clone"] is not ns["grid"]
+            and all(a is not b for a, b in zip(ns["clone"], ns["grid"])),
+            "import copy\nclone = copy.deepcopy(grid)\n# or: clone = [row[:] for row in grid]",
+            "The inner lists need copying too.", cases=[{"grid": [[1, 2], [3, 4]]}, {"grid": [[0]]}]),
+    lambda: pattern_code_question(
+        "`urls` is a list and `fetch(url)` downloads one page (I/O-bound). Run the downloads concurrently with a "
+        "`ThreadPoolExecutor` of 8 threads, collecting the results in order into `results`.",
+        [(r"ThreadPoolExecutor \( (max_workers = )?8 \)", "ThreadPoolExecutor(max_workers=8)"),
+         (r"\.map \( fetch , urls \)", "pool.map(fetch, urls) (keeps the order)"), (r"results = list \(", "results = list(...)")],
+        "from concurrent.futures import ThreadPoolExecutor\n\nwith ThreadPoolExecutor(max_workers=8) as pool:\n"
+        "    results = list(pool.map(fetch, urls))",
+        "The GIL lets only one thread run Python bytecode at a time, but it's released while a thread waits on I/O, so "
+        "threads do speed up downloads. For CPU-bound Python, use ProcessPoolExecutor instead."),
+    concept("Set `total` to the sum of the squares of `nums`, using a generator expression (so no list is built).",
+            lambda ns, c: ns.get("total") == sum(x * x for x in c["nums"]), "total = sum(x * x for x in nums)",
+            "sum() accepts a generator expression directly: sum(... for ... in ...).",
+            cases=[{"nums": [1, 2, 3]}, {"nums": []}],
+            forbid=[(r"sum\s*\(\s*\[", "sum([...]) builds a whole list first; drop the square brackets.")],
+            require=[(r"\bfor\b", "Use a generator expression: sum(x * x for x in nums).")]),
+    concept("Write `connect(host, port=80, timeout=5)` returning `(host, port, timeout)`, where `port` and `timeout` "
+            "can only be passed by keyword (`connect(\"a\", 1)` should raise `TypeError`).", check_connect,
+            "def connect(host, *, port=80, timeout=5):\n    return (host, port, timeout)",
+            "Parameters after a bare * are keyword-only."),
+    concept("Given a list `names`, set `labels` to strings like `'0: ann'`, `'1: bob'` (index, colon, name), using `enumerate`.",
+            lambda ns, c: ns.get("labels") == [f"{i}: {n}" for i, n in enumerate(c["names"])],
+            'labels = [f"{i}: {name}" for i, name in enumerate(names)]', "enumerate gives (index, item) pairs.",
+            cases=[{"names": ["ann", "bob", "cy"]}, {"names": []}],
+            require=[(r"\benumerate\s*\(", "Use enumerate(names) to get the indexes.")]),
+    concept("Write `describe(x)` returning `'missing'` when `x` is `None` and `'present'` otherwise (so `0`, `''` and `[]` "
+            "count as present).", check_describe,
+            "def describe(x):\n    if x is None:\n        return 'missing'\n    return 'present'",
+            "`if not x` would treat 0, '' and [] as missing too.",
+            require=[(r"\bis\s+(not\s+)?None\b", "Test for None with `is None` (or `is not None`).")]),
+    concept("`args` is a tuple like `(2, 10)`. Call the built-in `pow` with its items as separate arguments, using `*`, "
+            "and set `result`.",
+            lambda ns, c: ns.get("result") == pow(*c["args"]), "result = pow(*args)",
+            "In a call, *seq spreads a sequence into separate positional arguments.",
+            cases=[{"args": (2, 10)}, {"args": (3, 3)}],
+            require=[(r"pow\s*\(\s*\*\s*args\s*\)", "Unpack it into the call: pow(*args).")]),
+]
+
+KNOWLEDGE = CONCEPTS + [
     s(code_block("def f(*args, **kwargs): ...") + "\nWhat type is `args`? And `kwargs`? (answer like: list, set)", ["tuple, dict", "tuple dict"],
       "*args collects extra positional arguments into a tuple, **kwargs collects extra keyword arguments into a dict."),
-    k("What's the difference between `is` and `==`?", "is checks same object (identity); == checks equal value",
-      ["They're the same", "is is for numbers, == for strings", "== checks identity; is checks value"],
-      "Use == for values; use `is` for singletons like None (`if x is None`)."),
-    k("Average time to check `x in s` when s is a set vs a list?", "set: O(1), list: O(n)",
-      ["both O(1)", "both O(n)", "set: O(log n), list: O(n)"], "Sets are hash tables; lists are scanned item by item."),
-    k("What do `@staticmethod` and `@classmethod` change?",
-      "staticmethod gets no automatic first argument; classmethod gets the class (cls)",
-      ["staticmethod gets self, classmethod gets cls", "Both make the method private", "classmethod can't be called on an instance"],
-      "classmethods are handy as alternative constructors: `def from_json(cls, text): return cls(...)`."),
-    k("What does a `with` block call on the object?", "__enter__ at the start and __exit__ at the end (even on errors)",
-      ["__init__ and __del__", "open and close", "__start__ and __stop__"],
-      "That's the context manager protocol; __exit__ runs even if the block raises."),
-    k("What does a function containing `yield` return when called?", "A generator object (the body runs lazily as you iterate)",
-      ["The first yielded value", "A list of all yielded values", "None"], "Nothing in the body runs until you call next() / loop over it."),
-    k("`xs.append([4, 5])` vs `xs.extend([4, 5])` on `xs = [1]`?", "append -> [1, [4, 5]], extend -> [1, 4, 5]",
-      ["both give [1, 4, 5]", "append -> [1, 4, 5], extend -> [1, [4, 5]]", "both give [1, [4, 5]]"],
-      "append adds one item (the list itself); extend adds each item."),
-    k("Which of these are immutable?", "tuple, str, frozenset, int", ["list, dict, set", "tuple, list", "str, list, dict"],
-      "Immutable objects can be dict keys / set members (if their contents are hashable too)."),
-    k("What does `if __name__ == \"__main__\":` do?", "Runs the block only when the file is run directly, not when imported",
-      ["Marks the main function", "Runs the block only when imported", "Makes the module private"],
-      "Importing sets __name__ to the module's name; running it as a script sets it to \"__main__\"."),
-    k("Since Python 3.7, are dicts ordered?", "Yes, they keep insertion order", ["No, order is random", "They're sorted by key", "Only OrderedDict is"],
-      "It's part of the language spec since 3.7."),
-    k("What does `@functools.lru_cache` do?", "Remembers results for arguments it has seen (memoization)",
-      ["Makes the function run in parallel", "Caches the function's source code", "Limits how often it can be called"],
-      "Great for recursive functions like Fibonacci; the arguments must be hashable."),
-    k("What does `@dataclass` generate for you?", "__init__, __repr__ and __eq__ from the annotated fields",
-      ["A database table", "Getters and setters", "Only __init__"], "Add order=True for comparisons, frozen=True for immutability."),
-    k("What does `nonlocal x` do in a nested function?", "Lets it rebind x from the enclosing function",
-      ["Makes x global", "Makes a copy of x", "Deletes x after the function"], "Without it, assigning x would create a new local."),
-    k("`b = a[:]` where `a` is a list of lists. What is `b`?", "A new outer list sharing the same inner lists (shallow copy)",
-      ["A deep copy", "The same list as a", "A tuple"], "Use copy.deepcopy for nested data."),
-    k("What's the GIL's main practical effect?", "Only one thread runs Python bytecode at a time, so threads don't speed up CPU-bound Python",
-      ["Python can't use threads", "It makes Python code thread-safe automatically", "It limits memory use"],
-      "Use multiprocessing (or NumPy/PyTorch, which release the GIL) for CPU-bound parallelism; threads still help with I/O."),
     s("What does `lambda x, y: x + y` create? (one word)", ["function", "a function", "an anonymous function", "anonymous function"],
       "A small unnamed function; same as def add(x, y): return x + y."),
-    k("What does `[x for x in xs]` vs `(x for x in xs)` create?", "a list vs a generator", ["a list vs a tuple", "both lists", "a generator vs a list"],
-      "Round brackets make a lazy generator expression, not a tuple."),
-    k("What happens with `def f(a, b=1, *args, c, **kw)` — what kind of parameter is `c`?", "Keyword-only (must be passed as c=...)",
-      ["Optional positional", "It's a syntax error", "Positional-only"], "Anything after *args (or a bare *) must be passed by keyword."),
-    k("What does `enumerate(xs)` give you?", "(index, item) pairs", ["Just the indexes", "(item, index) pairs", "The number of items"],
-      "for i, x in enumerate(xs) - no need for range(len(xs))."),
-    k("Why `x is None` instead of `x == None`?", "None is a singleton, and == can be overridden by a class",
-      ["== doesn't work with None", "It's faster to type", "is converts x to bool first"], "PEP 8 recommends `is None` / `is not None`."),
     s("Which built-in gives (quotient, remainder) together?", ["divmod", "divmod()"], "divmod(17, 5) == (3, 2)."),
-    k("What does `*` do in `f(*xs)`?", "Unpacks xs into separate positional arguments",
-      ["Multiplies the arguments", "Passes xs as a pointer", "Collects arguments into a tuple"],
-      "In a call, * unpacks; in a def, *args collects. ** does the same for dicts/keyword arguments."),
 ]
 
 
 # ---------- mode entry point ----------
 
 def python_question():
-    kind = random.choices(["bug", "write", "output", "knowledge"], weights=[3, 3, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept"], weights=[3, 3, 3, 3, 3])[0]
+    if kind == "algorithm":
+        return algorithm_question()
     if kind == "bug":
         return bug()
     if kind == "write":
         return pick(WRITE)
     if kind == "output":
         return pick(OUTPUT)
-    return pick(KNOWLEDGE)
+    return pick(KNOWLEDGE)  # concept write-code questions, plus a few short answers
 
 
 def python_mode():

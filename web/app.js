@@ -101,6 +101,8 @@ async function nextQuestion() {
   $("feedback").textContent = "";
   $("feedback").className = "out";
   $("hint").textContent = "";
+  $("reveal").textContent = "";
+  $("revealBtn").hidden = true;
   $("timer").textContent = "";
   $("insertChip").hidden = true;
   $("submitBtn").textContent = "Submit";
@@ -114,8 +116,11 @@ async function nextQuestion() {
     return;
   }
   $("modeLabel").textContent = question.mode;
+  if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
+  else if ((question.mode === "Python" || question.mode === "PyTorch") && runLang !== "python") setRunLang("python");
   setQuestionText(question);
   $("hintBtn").disabled = !question.hint;
+  $("revealBtn").hidden = !question.reveal;
   $("submitBtn").disabled = false;
   const wasTyping = document.activeElement === answer;
   useField(question.multiline, CODE_MODES.includes(question.mode));
@@ -141,8 +146,15 @@ function codeSpans(tokens, parent) {
 function setQuestionText(q) {
   const box = $("question");
   box.className = "question";
+  renderRich(box, q.rich);
+  fitQuestion();
+  requestAnimationFrame(fitQuestion); // again once layout has settled
+}
+
+// Draw rich.py blocks into box (the question, feedback with code, or the revealed answer).
+function renderRich(box, blocks) {
   box.textContent = "";
-  for (const block of q.rich) {
+  for (const block of blocks) {
     if (block[0] === "code") {
       const [, numbered, lines] = block;
       const panel = document.createElement("div");
@@ -158,7 +170,17 @@ function setQuestionText(q) {
           ln.textContent = i + 1;
           row.append(ln);
         }
-        codeSpans(tokens, row);
+        const last = tokens[tokens.length - 1];
+        const commentOnly = !numbered && last && last[0] === "comment" && tokens.slice(0, -1).every(([, t]) => !t.trim());
+        if (commentOnly) {
+          // a comment line wraps (code lines scroll), with continuation lines lined up after the # or //
+          const indent = tokens.slice(0, -1).reduce((n, [, t]) => n + t.length, 0);
+          const marker = last[1].startsWith("//") ? 3 : 2;
+          row.classList.add("cwrap");
+          row.style.paddingLeft = `calc(16px + ${indent + marker}ch)`;
+          row.style.textIndent = `-${marker}ch`;
+          codeSpans([last], row);
+        } else codeSpans(tokens, row);
         if (!tokens.length) row.append("\u200b"); // keep empty lines' height
         panel.append(row);
       });
@@ -166,9 +188,10 @@ function setQuestionText(q) {
       continue;
     }
     let plain = null; // consecutive prose lines share one block so they wrap like text
-    for (const [isChoice, runs] of block[1]) {
+    for (const [isChoice, runs, aligned] of block[1]) {
       const line = document.createElement(isChoice ? "div" : "span");
       if (isChoice) line.className = "choice";
+      if (aligned) line.classList.add("aligned");
       for (const [kind, content] of runs) {
         if (kind === "plain") line.append(content);
         else {
@@ -185,8 +208,6 @@ function setQuestionText(q) {
       plain.append(line);
     }
   }
-  fitQuestion();
-  requestAnimationFrame(fitQuestion); // again once layout has settled
 }
 
 // A line of math that would wrap at the big pixel size but fits on one line at the small size
@@ -197,9 +218,12 @@ function fitQuestion() {
   const probe = document.createElement("span");
   probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
   box.append(probe);
-  const width = (line, size) => { probe.style.fontSize = size; probe.textContent = line; return probe.offsetWidth; };
+  const width = ([line, aligned], size) => {
+    probe.style.fontSize = size; probe.classList.toggle("aligned", aligned); probe.textContent = line; return probe.offsetWidth;
+  };
   const lines = question.rich.filter((b) => b[0] === "text").flatMap((b) => b[1]) // prose lines only (code is
-    .filter(([isChoice]) => !isChoice).map(([, runs]) => runs.map(([k, c]) => k === "plain" ? c : c.map((t) => t[1]).join("")).join(""));
+    .filter(([isChoice]) => !isChoice)
+    .map(([, runs, aligned]) => [runs.map(([k, c]) => k === "plain" ? c : c.map((t) => t[1]).join("")).join(""), !!aligned]);
   const narrow = matchMedia("(max-width: 760px)").matches;
   const shrink = (narrow && CODE_MODES.includes(question.mode)) // code reads better unwrapped on a phone
     || lines.some((line) => width(line, "24px") > box.clientWidth && width(line, "16px") <= box.clientWidth);
@@ -227,9 +251,12 @@ async function submit() {
   startedAt += performance.now() - submittedAt;
   busy = false;
 
-  $("feedback").textContent = result.message;
+  if (result.rich) renderRich($("feedback"), result.rich);
+  else $("feedback").textContent = result.message;
   $("feedback").className = "out " + result.status;
   if (result.status === "retry") return;
+  $("reveal").textContent = ""; // the feedback shows the code now
+  $("revealBtn").hidden = true;
 
   answered = true;
   times.push(stopTimer());
@@ -241,6 +268,13 @@ async function submit() {
     $("score").textContent = `Score ${correct} / ${attempted}`;
   }
   $("submitBtn").textContent = "Next →";
+}
+
+// Show the model answer but keep the question open: another approach may be right too.
+function showReveal() {
+  if (!question || !question.reveal || answered) return;
+  const box = $("reveal");
+  renderRich(box, [["text", [[false, [["plain", "One way to write it (you can still answer):"]]]]], ...question.reveal]);
 }
 
 function showHint() {
@@ -385,6 +419,87 @@ $("clearScratch").addEventListener("click", () => { scratch.value = ""; store.se
 $("scratchBtn").addEventListener("click", () => { $("scratch").classList.add("open"); scratch.focus(); });
 $("closeScratch").addEventListener("click", () => { $("scratch").classList.remove("open"); scratch.blur(); });
 
+// ---------- code runner (under the scratch paper) ----------
+
+const runCode = $("runCode");
+let runLang = store.get("runLang", "python");
+const runText = { python: store.get("runPython", ""), cpp: store.get("runCpp", "") };
+let running = false;
+
+function setRunLang(lang) {
+  runText[runLang] = runCode.value;
+  runLang = lang;
+  store.set("runLang", lang);
+  runCode.value = runText[lang];
+  $("langPython").classList.toggle("on", lang === "python");
+  $("langCpp").classList.toggle("on", lang === "cpp");
+  runCode.placeholder = lang === "cpp"
+    ? "a few lines of C++ (main() and #includes are added for you) · Ctrl/⌘+Enter runs"
+    : "a few lines of Python · Ctrl/⌘+Enter runs";
+}
+
+function showRun(output, error, note) {
+  const out = $("runOut");
+  out.textContent = "";
+  if (output) out.append(output.endsWith("\n") || !error ? output : output + "\n");
+  if (error) { const e = document.createElement("span"); e.className = "err"; e.textContent = error; out.append(e); }
+  if (!output && !error) { const n = document.createElement("span"); n.className = "note"; n.textContent = note || "(no output)"; out.append(n); }
+}
+
+async function runCpp(code) {
+  if (!navigator.onLine) return { output: "", error: "error: C++ needs an internet connection (it compiles on godbolt.org)" };
+  const { url, body } = await call("cppRequest", code);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 45000);
+  try {
+    const send = () => fetch(url, { method: "POST", signal: stop.signal, body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Accept: "application/json" } });
+    const reply = await send().catch((err) => { if (err.name === "AbortError") throw err; return send(); }); // one retry
+    if (!reply.ok) return { output: "", error: `error: compiler service unavailable (${reply.status}), try again` };
+    return await call("cppResult", await reply.text());
+  } catch (err) {
+    console.warn("Compiler Explorer:", err);
+    return { output: "", error: err.name === "AbortError" ? "error: compiler service took too long, try again"
+                                                          : "error: couldn't reach the compiler (godbolt.org)" };
+  } finally { clearTimeout(timer); }
+}
+
+async function run() {
+  if (running) return;
+  const code = runCode.value;
+  if (!code.trim()) { showRun("", "", "Type some code first."); return; }
+  running = true;
+  $("runBtn").disabled = true;
+  showRun("", "", runLang === "cpp" ? "Compiling…" : "Running…");
+  try {
+    const result = runLang === "cpp" ? await runCpp(code) : await call("runPython", code);
+    showRun(result.output, result.error);
+  } catch (err) {
+    showRun("", runLang === "python" ? "error: Python is still loading" : "error: " + err.message);
+  } finally {
+    running = false;
+    $("runBtn").disabled = false;
+  }
+}
+
+setRunLang(runLang);
+runCode.addEventListener("input", () => { runText[runLang] = runCode.value; store.set(runLang === "cpp" ? "runCpp" : "runPython", runCode.value); });
+runCode.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); run(); }
+  else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
+  else if (e.key === "Enter") {  // keep the indent of the line above
+    e.preventDefault();
+    const before = runCode.value.slice(0, runCode.selectionStart);
+    const indent = before.slice(before.lastIndexOf("\n") + 1).match(/^\s*/)[0];
+    const extra = /[:{]\s*$/.test(before) ? "    " : "";
+    document.execCommand("insertText", false, "\n" + indent + extra);
+  }
+});
+$("langPython").addEventListener("click", () => setRunLang("python"));
+$("langCpp").addEventListener("click", () => setRunLang("cpp"));
+$("runBtn").addEventListener("click", run);
+$("clearRun").addEventListener("click", () => { runCode.value = ""; runCode.dispatchEvent(new Event("input")); showRun("", "", "Output shows here."); runCode.focus(); });
+
 // ---------- wiring ----------
 
 $("allBtn").addEventListener("click", () => setAll(true));
@@ -394,6 +509,7 @@ $("modesBtn").addEventListener("click", showMenu);
 $("submitBtn").addEventListener("click", submit);
 $("skipBtn").addEventListener("click", nextQuestion);
 $("hintBtn").addEventListener("click", showHint);
+$("revealBtn").addEventListener("click", showReveal);
 $("answer").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
 $("answer").addEventListener("input", () => { if (firstKeyAt === null && $("answer").value) firstKeyAt = performance.now(); });
 $("codeAnswer").addEventListener("keydown", (e) => {
@@ -402,7 +518,7 @@ $("codeAnswer").addEventListener("keydown", (e) => {
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); rememberCaret(); insert("    "); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && answered && document.activeElement !== answer && document.activeElement !== scratch) nextQuestion();
+  if (e.key === "Enter" && answered && document.activeElement !== answer && document.activeElement !== scratch && document.activeElement !== runCode) nextQuestion();
 });
 
 call("init").then((info) => {

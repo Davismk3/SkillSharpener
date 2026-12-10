@@ -37,7 +37,7 @@ def ask_in_terminal(question):
         from rich import plain  # code panels as plain text
         response = input(plain(question.prompt))
         seconds = time.monotonic() - started
-        if question.multiline and response.strip().lower() != "hint":
+        if question.multiline and response.strip().lower() not in ("hint", "reveal"):
             print("(more lines, then a blank line to submit)")
             lines = [response]
             while lines[-1].strip():
@@ -46,7 +46,10 @@ def ask_in_terminal(question):
         if response.strip().lower() == "hint":
             print(f"Hint: {question.hint}" if question.hint else "No hint for this one.")
             continue
+        if response.strip().lower() == "reveal" and getattr(question, "reveal", None):
+            print(plain(question.reveal) + "\n(answer still open: write your own, or type this one)")
+            continue
         status, message = question.grade(response, seconds=seconds) if question.timed else question.grade(response)
-        print(message)
+        print(plain(message))
         if status != RETRY:
             return

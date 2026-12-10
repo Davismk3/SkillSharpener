@@ -32,10 +32,14 @@ C = {
 MONO = ("Menlo", 14)
 MONO_BIG = ("Menlo", 17)
 MONO_HALF = ("Menlo", 9)   # multiple-choice options: half the question size
+# Prose uses the proportional pixel font (narrow letters like l take less room); MONO is kept for
+# things whose columns must line up (matrix rows, the timer)
+TEXT = ("Helvetica", 14)
+TEXT_BIG = ("Helvetica", 17)
+TEXT_HALF = ("Helvetica", 9)
 # code: VS Code's default editor font for the platform
 CODE = ("Consolas", 11) if sys.platform == "win32" else ("Menlo", 13) if sys.platform == "darwin" else ("DejaVu Sans Mono", 11)
 CODE_SMALL = (CODE[0], CODE[1] - 3)  # code inside half-size multiple-choice options
-CODE_PAD = (CODE[0], 6)              # the thin blank rows above and below a code panel
 UI = ("Helvetica", 13)
 UI_BOLD = ("Helvetica", 13, "bold")
 TITLE = ("Helvetica", 20, "bold")
@@ -71,7 +75,7 @@ def register_fonts():
 
 def load_fonts(root):
     """Use the pixel font if it registered. Sizes are multiples of 8 so each font pixel stays crisp."""
-    global MONO, MONO_BIG, MONO_HALF, UI, UI_BOLD, TITLE, HEADING, CHECK
+    global MONO, MONO_BIG, MONO_HALF, TEXT, TEXT_BIG, TEXT_HALF, UI, UI_BOLD, TITLE, HEADING, CHECK
     families = set(tkfont.families(root))
     if {"VoxelVerse", "VoxelVerse Mono"} <= families:
         UI = UI_BOLD = CHECK = ("VoxelVerse", 16)   # pixel fonts have no bold; color does the emphasis
@@ -80,6 +84,9 @@ def load_fonts(root):
         MONO = ("VoxelVerse Mono", 16)
         MONO_BIG = ("VoxelVerse Mono", 24)
         MONO_HALF = ("VoxelVerse Mono", 12)
+        TEXT = ("VoxelVerse", 16)
+        TEXT_BIG = ("VoxelVerse", 24)
+        TEXT_HALF = ("VoxelVerse", 12)
 
 
 def style_widgets(root):
@@ -120,6 +127,7 @@ class App:
         self.times = []                        # seconds taken on each graded question
         self.started_at = None
         self.timer_job = None
+        self.panels = {}  # Text widget -> its rounded code panels (Canvases)
         self.first_key = None                  # when the first character was typed (typing mode speed)
 
         root.title("SkillSharpener")
@@ -222,17 +230,17 @@ class App:
         self.copied_label.pack(side="left", padx=16)
 
         # A read-only Text (not a Label) so parts of the question can be selected and copied.
-        self.question_text = tk.Text(frame, font=MONO_BIG, bg=C["panel"], fg=C["text"], wrap="word",
+        self.question_text = tk.Text(frame, font=TEXT_BIG, bg=C["panel"], fg=C["text"], wrap="word",
                                      height=1, width=1, relief="flat", borderwidth=0, highlightthickness=0,
                                      padx=0, pady=0, cursor="xterm", insertwidth=0,
                                      selectbackground=C["accent"], selectforeground=C["text"],
                                      inactiveselectbackground=C["accent"], state="disabled")
         self.question_text.grid(row=1, column=0, sticky="new", pady=(12, 18))
         self.question_text.bind("<ButtonRelease-1>", self.copy_selection, add="+")
-        self.setup_question_tags()
+        self.setup_question_tags(self.question_text, MONO_BIG)
         frame.bind("<Configure>", lambda e: self.root.after_idle(self.fit_question_height), add="+")
 
-        self.entry = tk.Entry(frame, font=MONO_BIG, bg=C["field"], fg=C["text"],
+        self.entry = tk.Entry(frame, font=TEXT_BIG, bg=C["field"], fg=C["text"],
                               insertbackground=C["text"], relief="flat", highlightthickness=2,
                               highlightbackground=C["field"], highlightcolor=C["accent"])
         self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
@@ -257,18 +265,21 @@ class App:
         ttk.Button(buttons, text="Skip", command=self.next_question).pack(side="left", padx=8)
         self.hint_button = ttk.Button(buttons, text="Hint", command=self.show_hint)
         self.hint_button.pack(side="left")
+        self.reveal_button = ttk.Button(buttons, text="Reveal code", command=self.show_reveal)
+        self.reveal_button.pack(side="left", padx=(8, 0))
         self.tip_label = ttk.Label(buttons, text="", style="Muted.TLabel")
         self.tip_label.pack(side="left", padx=16)
 
-        self.hint_label = tk.Label(frame, text="", font=MONO, bg=C["panel"], fg=C["hint"],
+        self.hint_label = tk.Label(frame, text="", font=TEXT, bg=C["panel"], fg=C["hint"],
                                    justify="left", anchor="nw")
         self.hint_label.grid(row=5, column=0, sticky="nw", pady=(18, 0))
 
-        self.feedback = tk.Label(frame, text="", font=MONO, bg=C["panel"], fg=C["text"],
-                                 justify="left", anchor="nw")
-        self.feedback.grid(row=4, column=0, sticky="nw", pady=(18, 0))
-        frame.bind("<Configure>", lambda e: [label.configure(wraplength=e.width - 60) for label in
-                                             (self.feedback, self.hint_label)], add="+")
+        # Feedback and the revealed answer can contain code panels, so they're read-only Texts too.
+        self.feedback = self.rich_box(frame)
+        self.feedback.grid(row=4, column=0, sticky="new", pady=(18, 0))
+        self.reveal_text = self.rich_box(frame)
+        self.reveal_text.grid(row=6, column=0, sticky="new", pady=(18, 0))
+        frame.bind("<Configure>", lambda e: self.hint_label.configure(wraplength=e.width - 60), add="+")
         return frame
 
     def next_question(self):
@@ -284,11 +295,20 @@ class App:
         self.answered = False
         self.first_key = None
         self.mode_label.configure(text=mode.upper())
+        if mode == "C++" and self.run_lang != "cpp":  # the code runner follows the question's language
+            self.set_run_lang("cpp")
+        elif mode in ("Python", "PyTorch") and self.run_lang != "python":
+            self.set_run_lang("python")
         self.set_question_text(self.question.text)
         self.copied_label.configure(text="")
-        self.feedback.configure(text="")
+        self.show_rich(self.feedback, "")
+        self.show_rich(self.reveal_text, "")
         self.hint_label.configure(text="")
         self.hint_button.state(["!disabled"] if self.question.hint else ["disabled"])
+        if getattr(self.question, "reveal", None):
+            self.reveal_button.pack(side="left", padx=(8, 0), after=self.hint_button)
+        else:
+            self.reveal_button.pack_forget()
         self.submit_button.configure(text="Submit")
         self.entry.delete(0, "end")
         self.code_box.delete("1.0", "end")
@@ -299,21 +319,37 @@ class App:
         else:
             self.code_box.grid_remove()
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
-            self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else MONO_BIG)
+            self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
             self.tip_label.configure(text="Enter submits · Enter again for the next question")
         self.answer_widget().focus_set()
         self.start_timer()
 
     # ---------- question text (selectable) ----------
 
-    def setup_question_tags(self):
-        """Text tags for code panels (VS Code font and Dark+ colors), inline code, and half-size choices."""
-        t = self.question_text
-        panel = dict(background=rich.PANEL, lmargin1=14, lmargin2=14, rmargin=14, lmargincolor=rich.PANEL,
-                     rmargincolor=rich.PANEL)
-        t.tag_configure("code", font=CODE, wrap="none", **panel)
-        t.tag_configure("codepad", font=CODE_PAD, **panel)
-        t.tag_configure("choice", font=MONO_HALF)
+    def rich_box(self, parent):
+        box = tk.Text(parent, font=TEXT, bg=C["panel"], fg=C["text"], wrap="word", height=1, width=1,
+                      relief="flat", borderwidth=0, highlightthickness=0, padx=0, pady=0, cursor="xterm",
+                      insertwidth=0, selectbackground=C["accent"], selectforeground=C["text"],
+                      inactiveselectbackground=C["accent"], state="disabled")
+        self.setup_question_tags(box, MONO)
+        return box
+
+    def show_rich(self, box, text, color=None):
+        """Feedback / revealed code: prose in the pixel font, code in panels. Empty text hides the box."""
+        if not text:
+            box.grid_remove()
+            return
+        box.grid()
+        box.update_idletasks()  # so code panels can size themselves to its width
+        box.configure(fg=color or C["text"])
+        self.render_rich(box, text)
+        self.fit_height(box, TEXT)
+
+    def setup_question_tags(self, t, aligned_font):
+        """Text tags for code panels (VS Code font and Dark+ colors), inline code, half-size choices,
+        and monospace matrix rows."""
+        t.tag_configure("aligned", font=aligned_font)
+        t.tag_configure("choice", font=TEXT_HALF)
         t.tag_configure("icode", font=CODE, background=rich.PANEL)
         t.tag_configure("choice_code", font=CODE_SMALL)
         for kind, color in rich.COLORS.items():  # configured last, so the colors win over the tags above
@@ -321,46 +357,122 @@ class App:
 
     def set_question_text(self, text):
         """Draw the question: prose in the pixel font, code in VS Code-style panels (see rich.py)."""
-        t = self.question_text
+        self.render_rich(self.question_text, text)
+        self.fit_question_height()
+
+    def render_rich(self, t, text):
         t.configure(state="normal")
+        for panel in self.panels.pop(t, []):
+            panel.destroy()
         t.delete("1.0", "end")
         for kind, *rest in rich.parse(text, rich.lang_for(getattr(self, "current_mode", ""))):
             if kind == "code":
-                numbered, lines = rest
-                width = len(str(len(lines)))
-                t.insert("end", "\n", "codepad")
-                for n, tokens in enumerate(lines, 1):
-                    if numbered:
-                        t.insert("end", f"{n:>{width}}   ", ("code", "tok_gutter"))
-                    for token, piece in tokens:
-                        t.insert("end", piece, ("code", "tok_" + token))
-                    t.insert("end", "\n", "code")
-                t.insert("end", "\n", "codepad")
+                t.window_create("end", window=self.code_panel(t, *rest), pady=8)
+                t.insert("end", "\n")
                 continue
-            for is_choice, runs in rest[0]:
+            for is_choice, runs, aligned in rest[0]:
                 for run_kind, content in runs:
                     if run_kind == "plain":
-                        t.insert("end", content, ("choice",) if is_choice else ())
+                        t.insert("end", content, ("choice",) if is_choice else ("aligned",) if aligned else ())
                     else:
                         for token, piece in content:
                             t.insert("end", piece, ("icode", "tok_" + token) + (("choice_code",) if is_choice else ()))
                 t.insert("end", "\n")
         t.delete("end-2c")  # the last newline
         t.configure(state="disabled")
-        self.fit_question_height()
+
+    PANEL_RADIUS, PANEL_PAD_X, PANEL_PAD_Y = 8, 14, 10
+
+    def code_panel(self, host, numbered, lines):
+        """A VS Code-style code panel with rounded corners: a selectable Text on a Canvas that draws the
+        rounded background. Its width follows the host Text (see fit_panels)."""
+        canvas = tk.Canvas(host, bg=host.cget("bg"), highlightthickness=0, borderwidth=0)
+        code = tk.Text(canvas, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="none", height=len(lines),
+                       width=1, relief="flat", borderwidth=0, highlightthickness=0, padx=0, pady=0,
+                       cursor="xterm", insertwidth=0, selectbackground=C["accent"],
+                       inactiveselectbackground=C["accent"])
+        for kind, color in rich.COLORS.items():
+            code.tag_configure("tok_" + kind, foreground=color)
+        width = len(str(len(lines)))
+        char = tkfont.Font(font=CODE).measure("0")
+        for n, tokens in enumerate(lines, 1):
+            if numbered:
+                code.insert("end", f"{n:>{width}}   ", "tok_gutter")
+            last = tokens[-1] if tokens else None
+            if not numbered and last and last[0] == "comment" and all(not t.strip() for _, t in tokens[:-1]):
+                # a comment line wraps (code lines scroll), continuing after the # or //
+                indent = sum(len(t) for _, t in tokens[:-1])
+                marker = 3 if last[1].startswith("//") else 2
+                tag = f"cwrap{indent}_{marker}"
+                code.tag_configure(tag, wrap="word", lmargin1=indent * char, lmargin2=(indent + marker) * char)
+                code.insert("end", last[1], ("tok_comment", tag))
+            else:
+                for token, piece in tokens:
+                    code.insert("end", piece, "tok_" + token)
+            if n < len(lines):
+                code.insert("end", "\n")
+        code.configure(state="disabled")
+        code.bind("<ButtonRelease-1>", self.copy_selection, add="+")
+
+        line = tkfont.Font(font=CODE).metrics("linespace")
+        canvas.code_height = len(lines) * line
+        canvas.configure(height=canvas.code_height + 2 * self.PANEL_PAD_Y, width=max(host.winfo_width() - 4, 50))
+        canvas.code, canvas.line_height = code, line
+        canvas.code_window = canvas.create_window(self.PANEL_PAD_X, self.PANEL_PAD_Y, window=code, anchor="nw")
+        canvas.bind("<Configure>", lambda e: self.draw_panel(canvas, e.width, e.height))
+        self.panels.setdefault(host, []).append(canvas)
+        return canvas
+
+    def draw_panel(self, canvas, w, h):
+        r = self.PANEL_RADIUS
+        canvas.delete("bg")
+        points = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
+        canvas.create_polygon(points, smooth=True, fill=rich.PANEL, outline="#303136", tags="bg")
+        canvas.tag_lower("bg")
+        canvas.itemconfigure(canvas.code_window, width=max(w - 2 * self.PANEL_PAD_X, 10), height=canvas.code_height)
+        self.root.after_idle(lambda: self.fit_panel_rows(canvas))
+
+    def fit_panel_rows(self, canvas):
+        """Wrapped comment lines take more rows at narrower widths: grow or shrink the panel to fit."""
+        if not canvas.winfo_exists():
+            return
+        rows = canvas.code.count("1.0", "end", "update", "displaylines")
+        rows = rows[0] if isinstance(rows, tuple) else (rows or 1)
+        height = rows * canvas.line_height
+        if height != canvas.code_height:
+            canvas.code_height = height
+            canvas.itemconfigure(canvas.code_window, height=height)
+            canvas.configure(height=height + 2 * self.PANEL_PAD_Y)
+            self.root.after_idle(self.fit_question_height)
+
+    def fit_panels(self, host):
+        width = host.winfo_width() - 4
+        for canvas in self.panels.get(host, []):
+            if width > 50 and abs(canvas.winfo_reqwidth() - width) > 1:
+                canvas.configure(width=width)
 
     def fit_question_height(self):
-        """Grow or shrink the box to exactly fit the (wrapped) question."""
-        self.question_text.update_idletasks()
-        pixels = self.question_text.count("1.0", "end", "ypixels")  # mixed fonts, so measure pixels, not lines
-        pixels = pixels[0] if isinstance(pixels, tuple) else (pixels or 0)
-        line = tkfont.Font(font=MONO_BIG).metrics("linespace")
-        self.question_text.configure(height=max(1, -(-pixels // line) + 1))
+        for host in self.panels:
+            self.fit_panels(host)
+        self.fit_height(self.question_text, TEXT_BIG)
+        for box in (self.feedback, self.reveal_text):
+            if box.winfo_ismapped():
+                self.fit_height(box, TEXT)
 
-    def copy_selection(self, _event=None):
-        """Selecting part of the question copies it and puts the cursor back in the answer box."""
+    @staticmethod
+    def fit_height(box, font):
+        """Grow or shrink a Text to exactly fit its (wrapped) contents."""
+        box.update_idletasks()
+        pixels = box.count("1.0", "end", "ypixels")  # mixed fonts, so measure pixels, not lines
+        pixels = pixels[0] if isinstance(pixels, tuple) else (pixels or 0)
+        line = tkfont.Font(font=font).metrics("linespace")
+        box.configure(height=max(1, -(-pixels // line) + 1))
+
+    def copy_selection(self, event=None):
+        """Selecting part of the question (or a code panel) copies it and puts the cursor back in the answer box."""
+        widget = event.widget if event else self.question_text
         try:
-            selected = self.question_text.get("sel.first", "sel.last")
+            selected = widget.get("sel.first", "sel.last")
         except tk.TclError:
             return  # just a click, nothing selected
         self.root.clipboard_clear()
@@ -399,6 +511,13 @@ class App:
             self.hint_label.configure(text=f"Hint: {self.question.hint}")
         self.answer_widget().focus_set()
 
+    def show_reveal(self):
+        """Show the model answer without ending the question: another approach may be right too."""
+        reveal = getattr(self.question, "reveal", None)
+        if reveal and not self.answered:
+            self.show_rich(self.reveal_text, f"One way to write it (you can still answer):\n{reveal}", C["hint"])
+        self.answer_widget().focus_set()
+
     def on_enter(self, _event=None):
         if self.answered:
             self.next_question()
@@ -413,7 +532,7 @@ class App:
         else:
             status, message = self.question.grade(response)
         color = {CORRECT: C["good"], INCORRECT: C["bad"], RETRY: C["warn"], DONE: C["hint"]}[status]
-        self.feedback.configure(text=message, fg=color)
+        self.show_rich(self.feedback, message, color)
         if status == RETRY:
             return
 
@@ -426,6 +545,7 @@ class App:
             self.attempted += 1
             self.correct += status == CORRECT
             self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
+        self.show_rich(self.reveal_text, "")  # the feedback shows the code now
         self.submit_button.configure(text="Next  →")
 
     # ---------- answer box ----------
@@ -459,7 +579,8 @@ class App:
 
     def build_scratch(self, parent):
         frame = ttk.Frame(parent, style="Panel.TFrame", padding=16)
-        frame.rowconfigure(1, weight=1)
+        frame.rowconfigure(1, weight=2)  # scratch paper
+        frame.rowconfigure(3, weight=3)  # code to run
         frame.columnconfigure(0, weight=1)
 
         header = ttk.Frame(frame, style="Panel.TFrame")
@@ -467,13 +588,113 @@ class App:
         ttk.Label(header, text="Scratch paper", style="Panel.TLabel", font=UI_BOLD).pack(side="left")
         ttk.Button(header, text="Clear", command=lambda: self.scratch.delete("1.0", "end")).pack(side="right")
 
-        self.scratch = tk.Text(frame, font=MONO, bg=C["field"], fg=C["text"], wrap="word", undo=True,
-                               insertbackground=C["text"], relief="flat", padx=12, pady=10,
+        self.scratch = tk.Text(frame, font=TEXT, bg=C["field"], fg=C["text"], wrap="word", undo=True,
+                               insertbackground=C["text"], relief="flat", padx=12, pady=10, height=6,
                                highlightthickness=2, highlightbackground=C["field"],
                                highlightcolor=C["accent"], selectbackground=C["accent"])
         self.scratch.grid(row=1, column=0, sticky="nsew")
+        self.build_runner(frame)
         return frame
 
+    # ---------- code runner (under the scratch paper) ----------
+
+    def build_runner(self, frame):
+        header = ttk.Frame(frame, style="Panel.TFrame")
+        header.grid(row=2, column=0, sticky="ew", pady=(14, 10))
+        ttk.Label(header, text="Try code", style="Panel.TLabel", font=UI_BOLD).pack(side="left")
+        self.run_button = ttk.Button(header, text="Run ▶", style="Accent.TButton", command=self.run_code, width=6)
+        self.run_button.pack(side="right")
+        ttk.Button(header, text="Clear", command=self.clear_run, width=5).pack(side="right", padx=(0, 6))
+        self.lang_buttons = {}
+        for lang, label in (("cpp", "C++"), ("python", "Python")):
+            button = ttk.Button(header, text=label, command=lambda lang=lang: self.set_run_lang(lang),
+                                width=len(label) + 1)
+            button.pack(side="right", padx=(0, 2 if lang == "cpp" else 6))
+            self.lang_buttons[lang] = button
+        self.lang_buttons["cpp"].pack_configure(padx=(0, 8))
+
+        self.run_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=8, width=1, wrap="none",
+                               undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
+                               highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
+                               selectbackground=C["accent"], tabs=("4c",))
+        self.run_box.grid(row=3, column=0, sticky="nsew")
+        self.run_box.bind("<Return>", self.run_return)
+        for key in ("<Command-Return>", "<Control-Return>"):
+            self.run_box.bind(key, lambda e: (self.run_code(), "break")[1])
+        self.run_box.bind("<Tab>", lambda e: (self.run_box.insert("insert", "    "), "break")[1])
+
+        self.run_out = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=4, width=1, wrap="word",
+                               relief="flat", padx=10, pady=6, highlightthickness=0, selectbackground=C["accent"],
+                               cursor="arrow")
+        self.run_out.grid(row=4, column=0, sticky="nsew", pady=(8, 0))
+        self.run_out.tag_configure("err", foreground=C["bad"])
+        self.run_out.tag_configure("note", foreground=C["muted"])
+        self.run_out.bind("<Key>", lambda e: None if (e.state & 0x8 or e.state & 0x4) else "break")  # read-only, copy ok
+        self.run_text = {"python": "", "cpp": ""}
+        self.run_lang = "python"
+        self.running = False
+        self.set_run_lang("python")
+        self.show_run("", "", "Output shows here.  Ctrl/⌘+Enter runs.")
+
+    def set_run_lang(self, lang):
+        self.run_text[self.run_lang] = self.run_box.get("1.0", "end-1c")
+        self.run_lang = lang
+        self.run_box.delete("1.0", "end")
+        self.run_box.insert("1.0", self.run_text[lang])
+        for name, button in self.lang_buttons.items():
+            button.configure(style="Accent.TButton" if name == lang else "TButton")
+
+    def run_return(self, _event=None):
+        line = self.run_box.get("insert linestart", "insert")
+        indent = line[:len(line) - len(line.lstrip())]
+        if line.rstrip().endswith((":", "{")):
+            indent += "    "
+        self.run_box.insert("insert", "\n" + indent)
+        self.run_box.see("insert")
+        return "break"
+
+    def clear_run(self):
+        self.run_box.delete("1.0", "end")
+        self.show_run("", "", "Output shows here.")
+        self.run_box.focus_set()
+
+    def show_run(self, output, error, note=""):
+        self.run_out.delete("1.0", "end")
+        if output:
+            self.run_out.insert("end", output if output.endswith("\n") or not error else output + "\n")
+        if error:
+            self.run_out.insert("end", error, "err")
+        if not output and not error:
+            self.run_out.insert("end", note or "(no output)", "note")
+
+    def run_code(self):
+        if self.running:
+            return
+        code = self.run_box.get("1.0", "end-1c")
+        if not code.strip():
+            self.show_run("", "", "Type some code first.")
+            return
+        import runner
+        if self.run_lang == "python":
+            self.show_run(*runner.run_python(code))
+            return
+        # C++: compile in a thread so the window stays responsive
+        import threading
+        self.running = True
+        self.run_button.state(["disabled"])
+        self.show_run("", "", "Compiling…")
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(value=runner.run_cpp_local(code)), daemon=True)
+        thread.start()
+
+        def check():
+            if thread.is_alive():
+                self.root.after(50, check)
+                return
+            self.running = False
+            self.run_button.state(["!disabled"])
+            self.show_run(*result.get("value", ("", "error: couldn't run the compiler")))
+        self.root.after(50, check)
 
 def run(modes, default_modes):
     register_fonts()  # must happen before Tk starts

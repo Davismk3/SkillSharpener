@@ -6,8 +6,9 @@ import math
 import random
 import re
 
-from coding import bug_question, choice_question, pattern_code_question, pick, short_question
+from coding import bug_question, pattern_code_question, pick, short_question
 from rich import code_block
+from pytorch_modules import module_question
 from question import CORRECT, INCORRECT, RETRY, Question, ask_in_terminal
 
 ERROR = "error"
@@ -518,15 +519,15 @@ def write(task, requirements, model, why="", hint=None, forbid=()):
 write("Make a 3x4 tensor of zeros on the GPU.",
       [(r"torch\.zeros \(", "torch.zeros(...)"), ([r"3 , 4", r"\( 3 , 4 \)"], "the size 3, 4"), (r"cuda", "putting it on the GPU (cuda)")],
       'x = torch.zeros(3, 4, device="cuda")', "Creating it directly on the device avoids a CPU->GPU copy.")
-write("x has shape (B, T, D). Swap the last two dims to get (B, D, T).",
+write("`x` has shape `(B, T, D)`. Swap the last two dims to get `(B, D, T)`.",
       [([r"\.transpose \( (-2|1) , (-1|2) \)", r"\.transpose \( (-1|2) , (-2|1) \)", r"\.mT\b", r"\.permute \( 0 , 2 , 1 \)",
          r"\.swapaxes \( (-2|1) , (-1|2) \)"], "swapping dims 1 and 2 (e.g. x.transpose(1, 2))")],
       "y = x.transpose(1, 2)   # or x.transpose(-2, -1), or x.mT", "transpose(a, b) swaps two dims; -2, -1 works for any number of batch dims.")
-write("img has shape (3, 224, 224). Add a batch dimension in front to get (1, 3, 224, 224).",
+write("`img` has shape `(3, 224, 224)`. Add a batch dimension in front to get `(1, 3, 224, 224)`.",
       [([r"\.unsqueeze \( 0 \)", r"\[ None", r"\.view \( 1 , 3 , 224 , 224 \)", r"\.reshape \( 1 ,", r"\.unsqueeze \( dim = 0 \)"],
         "adding a size-1 dim at position 0")],
       "batch = img.unsqueeze(0)   # or img[None]")
-write("Run model on x without tracking gradients (inference).",
+write("Run `model` on `x` without tracking gradients (inference).",
       [(r"with torch\.(no_grad|inference_mode) \( \) :", "a `with torch.no_grad():` block"), (r"model \( x \)", "calling model(x)")],
       "with torch.no_grad():\n    out = model(x)", "torch.inference_mode() is an even faster alternative.")
 write("Write the three lines of a training step after `loss = loss_fn(model(x), y)`.",
@@ -534,59 +535,59 @@ write("Write the three lines of a training step after `loss = loss_fn(model(x), 
       "optimizer.zero_grad()\nloss.backward()\noptimizer.step()",
       "zero_grad can go first or last; backward must come before step.",
       forbid=[(r"\.step \( \)[\s\S]*loss\.backward", "step() comes before backward(), so it uses stale gradients")])
-write("Pick the device: \"cuda\" if a GPU is available, else \"cpu\", and move model to it.",
+write("Pick the device: \"cuda\" if a GPU is available, else \"cpu\", and move `model` to it.",
       [(r"torch\.cuda\.is_available \( \)", "torch.cuda.is_available()"), (r"\.to \( ", "model.to(device)")],
       'device = "cuda" if torch.cuda.is_available() else "cpu"\nmodel = model.to(device)')
-write("q and k have shape (B, T, D). Compute attention scores (B, T, T), scaled by sqrt(D).",
+write("`q` and `k` have shape `(B, T, D)`. Compute attention scores `(B, T, T)`, scaled by `sqrt(D)`.",
       [([r"q @ k\.transpose \( -2 , -1 \)", r"q @ k\.transpose \( 1 , 2 \)", r"q @ k\.mT", r"q @ k\.transpose \( -1 , -2 \)",
          r"q @ k\.transpose \( 2 , 1 \)", r"matmul \( q , k\.(transpose|mT)", r"einsum \( ['\"](\w)(\w)(\w) , \1(\w)\3 -> \1\2\4['\"]"],
         "q @ k with its last two dims swapped"),
        ([r"sqrt", r"\*\* 0\.5", r"\*\* \( 0\.5 \)", r"\*\* \.5"], "dividing by sqrt(D)")],
       "scores = q @ k.transpose(-2, -1) / math.sqrt(D)")
-write("Count the trainable parameters of model.",
+write("Count the trainable parameters of `model`.",
       [(r"\.numel \( \)", "p.numel() for each parameter"), (r"\.parameters \( \)", "model.parameters()"),
        (r"requires_grad", "only those with requires_grad")],
       "n = sum(p.numel() for p in model.parameters() if p.requires_grad)")
-write("Save model's weights to \"model.pt\", then load them back into model.",
+write("Save `model`'s weights to `\"model.pt\"`, then load them back into `model`.",
       [(r"torch\.save \( model\.state_dict \( \)", "torch.save(model.state_dict(), ...)"),
        (r"load_state_dict \( torch\.load \(", "model.load_state_dict(torch.load(...))")],
       'torch.save(model.state_dict(), "model.pt")\nmodel.load_state_dict(torch.load("model.pt"))',
       "Save the state_dict (just the tensors), not the whole model object.")
-write("Make a fully connected layer from 128 features to 10, and apply it to x.",
+write("Make a fully connected layer from 128 features to 10, and apply it to `x`.",
       [(r"nn\.Linear \( 128 , 10 \)|nn\.Linear \( in_features = 128 , out_features = 10 \)", "nn.Linear(128, 10)"),
        (r"\( x \)", "calling the layer on x")],
       "fc = nn.Linear(128, 10)\nout = fc(x)")
-write("a is (B, N, M), b is (B, M, P). Do the batched matrix multiply with torch.einsum.",
+write("`a` is `(B, N, M)`, `b` is `(B, M, P)`. Do the batched matrix multiply with `torch.einsum`.",
       [(r"einsum \( ['\"](\w)(\w)(\w) , \1\3(\w) -> \1\2\4['\"] , a , b \)", "einsum('bnm,bmp->bnp', a, b)")],
       "c = torch.einsum('bnm,bmp->bnp', a, b)", "Shared letters are matched; letters missing from the output (m) are summed over.")
-write("logits has shape (B, C). Get the predicted class for each example.",
+write("`logits` has shape `(B, C)`. Get the predicted class for each example.",
       [([r"logits\.argmax \( (dim = )?(1|-1) \)", r"torch\.argmax \( logits , (dim = )?(1|-1) \)", r"logits\.max \( (dim = )?(1|-1) \)"],
         "argmax over the class dim (dim=1)")],
       "pred = logits.argmax(dim=1)")
-write("x is a CUDA tensor that requires grad. Turn it into a NumPy array.",
+write("`x` is a CUDA tensor that requires grad. Turn it into a NumPy array.",
       [(r"\.detach \( \)", ".detach() (drop the graph)"), (r"\.cpu \( \)", ".cpu() (NumPy needs CPU memory)"), (r"\.numpy \( \)", ".numpy()")],
       "arr = x.detach().cpu().numpy()")
-write("Make a DataLoader over dataset with batches of 32, shuffled.",
+write("Make a `DataLoader` over `dataset` with batches of 32, shuffled.",
       [(r"DataLoader \( dataset", "DataLoader(dataset, ...)"), (r"batch_size = 32", "batch_size=32"), (r"shuffle = True", "shuffle=True")],
       "loader = DataLoader(dataset, batch_size=32, shuffle=True)")
-write("y holds class indices (B,). One-hot encode it with 10 classes.",
+write("`y` holds class indices `(B,)`. One-hot encode it with 10 classes.",
       [([r"one_hot \( y , (num_classes = )?10 \)"], "F.one_hot(y, num_classes=10)")],
       "y_onehot = F.one_hot(y, num_classes=10)   # import torch.nn.functional as F")
 write("Make the results reproducible: seed PyTorch's random number generator with 0.",
       [(r"torch\.manual_seed \( 0 \)", "torch.manual_seed(0)")], "torch.manual_seed(0)")
-write("Make a (2, 3) tensor of samples from a standard normal distribution, and one of uniform [0, 1) samples.",
+write("Make a `(2, 3)` tensor of samples from a standard normal distribution, and one of uniform `[0, 1)` samples.",
       [(r"torch\.randn \( (2 , 3|\( 2 , 3 \))", "torch.randn(2, 3)"), (r"torch\.rand \( (2 , 3|\( 2 , 3 \))", "torch.rand(2, 3)")],
       "a = torch.randn(2, 3)\nb = torch.rand(2, 3)", "randn = normal, rand = uniform [0, 1).")
-write("x is (B, D). Normalize each row to unit length (L2).",
+write("`x` is `(B, D)`. Normalize each row to unit length (L2).",
       [([r"F\.normalize \( x , (p = 2 , )?dim = (1|-1)", r"x / x\.norm \( dim = (1|-1) , keepdim = True \)",
          r"x / torch\.linalg\.norm \( x , dim = (1|-1) , keepdim = True \)", r"x / x\.norm \( (p = )?2 , dim = (1|-1) , keepdim = True \)"],
         "dividing by the row norms (keepdim=True so it broadcasts)")],
       "x = F.normalize(x, dim=1)\n# or: x / x.norm(dim=1, keepdim=True)",
       "Without keepdim=True the norms have shape (B,), which won't broadcast against (B, D).")
-write("Freeze all of model's parameters (so they don't train).",
+write("Freeze all of `model`'s parameters (so they don't train).",
       [(r"\.parameters \( \)", "looping over model.parameters()"), (r"requires_grad = False|requires_grad_ \( False \)", "requires_grad = False")],
       "for p in model.parameters():\n    p.requires_grad = False\n# or: model.requires_grad_(False)")
-write("x is (N, D). Get the 3 largest values in each row and their column indexes.",
+write("`x` is `(N, D)`. Get the 3 largest values in each row and their column indexes.",
       [([r"\.topk \( 3 , (dim = )?(1|-1) \)", r"torch\.topk \( x , 3 , (dim = )?(1|-1) \)", r"\.topk \( 3 \)", r"torch\.topk \( x , 3 \)"],
         "x.topk(3, dim=1)")],
       "values, indices = x.topk(3, dim=1)", "topk returns (values, indices); dim defaults to the last one.")
@@ -594,81 +595,141 @@ write("x is (N, D). Get the 3 largest values in each row and their column indexe
 WRITE = W
 
 
-# ---------- general knowledge ----------
-
-def k(question, right, wrongs, why, hint=None):
-    return lambda: choice_question(question, right, wrongs, why, hint)
-
+# ---------- concepts: write code that uses the idea (checked for the key pieces) ----------
 
 def s(question, answers, why, hint=None):
     return lambda: short_question(question, answers, why, hint)
 
 
-KNOWLEDGE = [
-    k("What exactly does `x.shape` return?", "A torch.Size, which is a subclass of tuple (so it unpacks and indexes like one)",
-      ["A Python list", "A tensor of ints", "A NumPy array"], "B, T, D = x.shape works; x.shape[-1] is the last dim; x.size() returns the same thing."),
-    k("`view` vs `reshape`?", "view never copies and needs compatible (e.g. contiguous) memory; reshape copies when it has to",
-      ["They're identical", "reshape never copies", "view always copies"],
-      "If view complains about memory layout (e.g. after transpose), use reshape or .contiguous().view()."),
-    k("What does `x.transpose(1, 2)` do to the data?", "Nothing is copied; it returns a view with dims 1 and 2 swapped (strides swapped)",
-      ["Copies the data into a new layout", "Reverses the order of dims 1 and 2", "Transposes every 2-D slice in place"],
-      "That's why the result is non-contiguous; .contiguous() makes the actual copy."),
-    k("What does `.detach()` do?", "Returns a tensor sharing the same data but cut off from the autograd graph",
-      ["Copies the tensor to the CPU", "Deletes the gradient", "Moves the tensor out of the model"],
-      "Use it to stop gradients flowing back, or before .numpy()."),
-    k("What does `.item()` return?", "A plain Python number from a one-element tensor", ["A 0-d tensor", "The first element of any tensor", "A NumPy scalar"],
-      "Use it for logging losses/accuracy; it also syncs with the GPU."),
+def cw(task, requirements, model, why="", hint=None, forbid=()):
+    return lambda: pattern_code_question(task, requirements, model, why, hint, forbid=forbid)
+
+
+CONCEPTS = [
+    cw("`x` is a 4-D image batch. Unpack its shape into `N, C, H, W` in one line.",
+          [(r"N , C , H , W = x\.(shape|size \( \))", "N, C, H, W = x.shape")],
+          "N, C, H, W = x.shape",
+          "x.shape is a torch.Size, a subclass of tuple, so it unpacks and indexes like one (x.shape[-1] is the last dim)."),
+    cw("`y = x.transpose(0, 1)`, so `y` is not contiguous. Flatten `y` into a 1-D tensor `flat`.",
+          [([r"y\.reshape \( -1 \)", r"y\.contiguous \( \)\.view \( -1 \)", r"y\.flatten \( \)", r"torch\.flatten \( y \)",
+             r"torch\.reshape \( y , \( -1 , ?\) \)"], "y.reshape(-1)")],
+          "flat = y.reshape(-1)",
+          "view never copies, so it fails on a non-contiguous tensor; reshape returns a view when it can and copies when it must.",
+          forbid=[(r"(^|[^.\w])y\.view \(", "y.view(-1) raises an error here: view needs contiguous memory")]),
+    cw("Make `y`: `x` with dims 1 and 2 swapped, as a contiguous tensor (so `y.view(...)` will work on it).",
+          [([r"\.transpose \( (1 , 2|2 , 1) \)", r"\.permute \( 0 , 2 , 1"], "x.transpose(1, 2)"), (r"\.contiguous \( \)", ".contiguous()")],
+          "y = x.transpose(1, 2).contiguous()",
+          "transpose only swaps strides (no data moves); contiguous() copies the data into the new order."),
+    cw("Compute `loss`, the mean squared error between `out` and `target_out`, without letting gradients flow back into `target_out`.",
+          [(r"target_out\.detach \( \)", "target_out.detach()"),
+           ([r"mse_loss \(", r"\*\* 2", r"\.pow \( 2 \)", r"MSELoss"], "a mean squared error")],
+          "loss = F.mse_loss(out, target_out.detach())",
+          "detach() returns the same data cut off from the graph, so backward() stops there (like a fixed target)."),
+    cw("`loss` is a 0-d tensor. Append its value to the list `history` as a plain Python float.",
+          [([r"history\.append \( loss\.item \( \) \)", r"history\.append \( float \( loss \) \)"], "history.append(loss.item())")],
+          "history.append(loss.item())",
+          "Storing the tensor itself would keep its whole autograd graph (and GPU memory) alive."),
+    cw("Evaluate `model` on `x` into `out`: switch dropout/batchnorm to inference behavior, don't track gradients, "
+          "then switch the model back to training mode.",
+          [(r"model\.eval \( \)", "model.eval()"), (r"torch\.(no_grad|inference_mode) \( \)", "a torch.no_grad() block"),
+           (r"out = model \( x \)", "out = model(x)"), (r"model\.train \( \)", "model.train() afterwards")],
+          "model.eval()\nwith torch.no_grad():\n    out = model(x)\nmodel.train()",
+          "eval() changes layer behavior; no_grad() stops graph building. They're independent, so evaluation usually needs both.",
+          forbid=[(r"model\.train \( \)[\s\S]*model\.eval \( \)", "switch to eval mode before running the model, and back to train after")]),
+    cw("`logits` has shape `(B, C)` (raw scores) and `y` holds class indices `(B,)`. Compute the cross-entropy `loss`.",
+          [([r"F\.cross_entropy \( logits , y \)", r"nn\.CrossEntropyLoss \( \) \( logits , y \)", r"\w+ \( logits , y \)"],
+            "F.cross_entropy(logits, y)"), (r"cross_entropy|CrossEntropyLoss", "cross-entropy")],
+          "loss = F.cross_entropy(logits, y)",
+          "It takes raw logits (it applies log-softmax inside) and integer class indices, not one-hot vectors.",
+          forbid=[(r"softmax", "cross_entropy applies (log-)softmax itself: pass the raw logits")]),
+    cw("`v` has shape `(1, D)`. Make `big`, a `(B, D)` version of it that shares `v`'s memory (no copy).",
+          [([r"v\.expand \( B , (D|-1) \)", r"v\.expand \( \( B , (D|-1) \) \)"], "v.expand(B, -1)")],
+          "big = v.expand(B, -1)",
+          "expand makes a view with stride 0 along the expanded dim (only size-1 dims can be expanded); repeat copies the data B times.",
+          forbid=[(r"\.repeat \(", "repeat copies the data B times; expand doesn't copy")]),
+    cw("`x` is `(B, N, M)`. Compute `g`, the product `x^T x` for every matrix in the batch: shape `(B, M, M)`.",
+          [([r"x\.transpose \( (-2 , -1|-1 , -2|1 , 2|2 , 1) \) @ x", r"x\.mT @ x", r"einsum", r"torch\.(bmm|matmul) \( x\.(transpose|mT)"],
+            "x.transpose(-2, -1) @ x")],
+          "g = x.transpose(-2, -1) @ x   # or x.mT @ x",
+          "transpose(-2, -1) swaps the last two dims of every matrix; @ multiplies batch by batch."),
+    cw("`a` and `b` are `(B, D)`. With `torch.einsum`, compute the dot product of each pair of rows: shape `(B,)`.",
+          [(r"einsum \( ['\"](\w)(\w) , \1\2 -> \1['\"] , a , b \)", "torch.einsum('bd,bd->b', a, b)")],
+          "dots = torch.einsum('bd,bd->b', a, b)",
+          "d appears in the inputs but not after ->, so it's summed over: a multiply-and-sum along each row."),
+    cw("Gradient accumulation: inside `for i, (x, y) in enumerate(loader):`, write a body that accumulates gradients "
+          "over 4 batches and only steps the optimizer on every 4th batch (then clears the gradients).",
+          [(r"loss_fn \( model \( x \) , y \)", "loss = loss_fn(model(x), y)"), (r"/ 4", "dividing the loss by 4 (an average over the 4 batches)"),
+           (r"\.backward \( \)", "loss.backward() every batch"), (r"% 4 == 0", "a check like (i + 1) % 4 == 0"),
+           (r"\.step \( \)", "optimizer.step()"), (r"\.zero_grad \( \)", "optimizer.zero_grad() after stepping")],
+          "loss = loss_fn(model(x), y) / 4\nloss.backward()\nif (i + 1) % 4 == 0:\n    optimizer.step()\n    optimizer.zero_grad()",
+          "This works because backward() ADDS into .grad. It's also why you normally have to call zero_grad() every step."),
+    cw("Copy every weight AND buffer (like batchnorm's running stats) from `model` into `ema_model`, which has the same architecture.",
+          [(r"ema_model\.load_state_dict \( model\.state_dict \( \) \)", "ema_model.load_state_dict(model.state_dict())")],
+          "ema_model.load_state_dict(model.state_dict())",
+          "state_dict() maps names to all saved tensors, buffers included; parameters() yields only the trainable ones."),
+    cw("`xs` is a Python list of `T` tensors, each `(B, D)`. Make one tensor of shape `(B, T, D)`.",
+          [(r"torch\.stack \( xs , (dim = )?1 \)", "torch.stack(xs, dim=1)")],
+          "out = torch.stack(xs, dim=1)", "stack adds a NEW dim (here at position 1); cat joins along an existing one.",
+          forbid=[(r"torch\.cat \(", "cat joins along an existing dim; you need a new T dim")]),
+    cw("`a` is `(B, D1)` and `b` is `(B, D2)`. Join them into one `(B, D1 + D2)` tensor `c`.",
+          [(r"torch\.cat \( (\[ a , b \]|\( a , b \)) , (dim = )?(1|-1) \)", "torch.cat([a, b], dim=1)")],
+          "c = torch.cat([a, b], dim=1)", "cat joins along an existing dim; all other dims must match.",
+          forbid=[(r"torch\.stack \(", "stack would add a new dim (and needs equal shapes)")]),
+    cw("Turn `scores` (it could have any number of dims) into probabilities over its last dimension.",
+          [([r"softmax \( scores , (dim = )?-1 \)", r"scores\.softmax \( (dim = )?-1 \)"], "softmax over dim=-1")],
+          "probs = torch.softmax(scores, dim=-1)", "dim=-1 always means the last dim, whatever the rank."),
+    cw("Clamp every element of `x` to `[0, 1]` in place (modify `x` itself, no new tensor).",
+          [([r"x\.clamp_ \( (min = )?0(\.0)? , (max = )?1(\.0)? \)", r"x\.clip_ \( (min = )?0(\.0)? , (max = )?1(\.0)? \)",
+             r"torch\.clamp \( x , 0 , 1 , out = x \)"], "x.clamp_(0, 1)")],
+          "x.clamp_(0, 1)", "A trailing underscore means in-place: x.clamp_(...) changes x; x.clamp(...) returns a new tensor.",
+          forbid=[(r"x = ", "x = ... rebinds the name to a new tensor; the in-place method changes x itself")]),
+    cw("Make `w`, a tensor of 3 zeros that autograd tracks (a leaf whose `.grad` gets filled by `backward()`).",
+          [([r"torch\.zeros \( \(? ?3 ,? ?\)? , requires_grad = True \)", r"torch\.zeros \( \(? ?3 ,? ?\)? \)\.requires_grad_ \( (True)? \)"],
+            "torch.zeros(3, requires_grad=True)")],
+          "w = torch.zeros(3, requires_grad=True)",
+          "Inside an nn.Module you'd use nn.Parameter instead, so the module registers it."),
+    cw("Do one manual SGD step on the leaf tensor `w` (its `.grad` is already filled) with learning rate `lr`, "
+          "without autograd recording the update, then clear the gradient.",
+          [(r"with torch\.no_grad \( \) :", "a with torch.no_grad(): block"),
+           ([r"w -= lr \* w\.grad", r"w\.sub_ \( lr \* w\.grad \)", r"w\.add_ \( w\.grad , alpha = -lr \)", r"w\.sub_ \( w\.grad \* lr \)"],
+            "w -= lr * w.grad"),
+           ([r"w\.grad\.zero_ \( \)", r"w\.grad = None"], "w.grad.zero_()")],
+          "with torch.no_grad():\n    w -= lr * w.grad\nw.grad.zero_()",
+          "The update must change w in place (w = w - ... would make a new non-leaf tensor) and must not be tracked.",
+          forbid=[(r"w = w -", "w = w - ... makes a new tensor that's no longer the leaf; update in place with -=")]),
+    cw("`x` is `(B, D)` with non-negative values. Divide each row by its sum, so every row sums to 1.",
+          [([r"x / x\.sum \( (dim = )?(1|-1) , keepdim = True \)", r"x / torch\.sum \( x , (dim = )?(1|-1) , keepdim = True \)"],
+            "x / x.sum(dim=1, keepdim=True)")],
+          "x = x / x.sum(dim=1, keepdim=True)",
+          "keepdim=True keeps the sums as (B, 1), which broadcasts against (B, D); plain (B,) wouldn't line up."),
+    cw("`img` is an image tensor in `(H, W, C)` layout (as from NumPy/PIL). Convert it to PyTorch's layout with a batch "
+          "dim in front: `(1, C, H, W)`.",
+          [(r"\.permute \( 2 , 0 , 1 \)", "img.permute(2, 0, 1)"), ([r"\.unsqueeze \( (dim = )?0 \)", r"\[ None"], "a batch dim: .unsqueeze(0)")],
+          "batch = img.permute(2, 0, 1).unsqueeze(0)", "PyTorch is channels-first: (N, C, H, W)."),
+]
+
+KNOWLEDGE = CONCEPTS + [
     s("`torch.tensor([1, 2, 3]).dtype` = ?", ["torch.int64", "int64", "torch.long", "long"],
       "Python ints become int64 (long); Python floats become float32 (the default float dtype)."),
     s("`torch.tensor([1.0, 2.0]).dtype` = ?", ["torch.float32", "float32", "torch.float", "float"],
       "The default floating dtype is float32 (not float64 like NumPy)."),
-    k("What does `model.eval()` change?", "Layers like dropout and batchnorm switch to inference behavior",
-      ["It turns off gradient tracking", "It freezes the weights", "It moves the model to the CPU"],
-      "Pair it with torch.no_grad() for evaluation; eval() alone still tracks gradients."),
-    k("`nn.CrossEntropyLoss` expects…", "raw logits (B, C) and integer class indices (B,)",
-      ["softmax probabilities and one-hot targets", "log-probabilities and float targets", "sigmoid outputs and 0/1 targets"],
-      "It combines log_softmax + NLLLoss internally. (It also accepts class probabilities as targets in newer versions.)"),
-    k("`x.expand(...)` vs `x.repeat(...)`?", "expand makes a view without copying (only size-1 dims); repeat copies the data",
-      ["Both copy", "Both are views", "expand copies; repeat is a view"], "Prefer expand (or plain broadcasting) when you don't need to write to the result."),
-    k("For a 3-D tensor (B, N, M), how do you transpose each matrix?", "`x.transpose(-2, -1)` or `x.mT`",
-      ["`x.T`", "`x.transpose(0, 1)`", "`x.permute(2, 1, 0)`"], "x.T reverses all dims (and is deprecated for non-2-D tensors)."),
     s("`torch.einsum('ii->', A)` computes the…", ["trace", "the trace"], "Repeated index on one operand = diagonal; dropping it from the output sums it."),
     s("`torch.einsum('i,j->ij', a, b)` computes the…", ["outer product", "the outer product", "outer"], "No shared letters, nothing summed: every pair multiplied."),
     s("`torch.einsum('i,i->', a, b)` computes the…", ["dot product", "the dot product", "inner product", "dot"], "Shared letter i is multiplied pairwise, then summed (it's not in the output)."),
-    k("In `torch.einsum('bij,bjk->bik', a, b)`, what happens to `j`?", "It's summed over, because it doesn't appear after ->",
-      ["It's kept as a new dim", "It must be size 1", "It's broadcast"], "That's a batched matrix multiply; b appears in the output so it's a batch dim."),
-    k("Why call `optimizer.zero_grad()` every step?", "backward() adds into .grad instead of overwriting it",
-      ["It resets the learning rate", "It deletes the computation graph", "It's needed to move to the GPU"],
-      "Accumulation is a feature: you can sum gradients over several mini-batches on purpose."),
-    k("`model.parameters()` vs `model.state_dict()`?", "parameters() yields the trainable tensors; state_dict() maps names to all saved tensors (incl. buffers like batchnorm stats)",
-      ["They're identical", "state_dict() only has gradients", "parameters() includes buffers too"],
-      "Give the optimizer parameters(); save and load state_dict()."),
-    k("`torch.cat` vs `torch.stack`?", "cat joins along an existing dim; stack adds a new dim", ["stack joins along an existing dim; cat adds a new one",
-      "They're aliases", "cat only works on 1-D tensors"], "Stacking 3 tensors of (4, 5) on dim 0 gives (3, 4, 5); cat gives (12, 5)."),
-    k("What does `dim=-1` mean?", "The last dimension", ["All dimensions", "No dimension (reduce everything)", "The first dimension"],
-      "Negative dims count from the end, so code works for any number of leading batch dims."),
-    k("What does a trailing underscore mean, as in `x.add_(1)`?", "It's in-place: it modifies x itself", ["It's private", "It returns a copy", "It runs on the GPU"],
-      "In-place ops save memory but can break autograd if the old value was needed for backward."),
-    k("Why wrap a tensor in `nn.Parameter` inside a `Module`?", "So it's registered: it shows up in parameters(), moves with .to(), and gets saved",
-      ["To make it require no gradient", "To make it constant", "To put it on the GPU"], "A plain tensor attribute isn't trained (use register_buffer for non-trained state)."),
-    k("What does `torch.no_grad()` do?", "Turns off graph building inside the block (no .grad, less memory)", ["Sets all gradients to zero",
-      "Switches dropout off", "Freezes the optimizer"], "Use it for inference and for manual weight updates."),
-    k("What does `keepdim=True` do in `x.sum(dim=1, keepdim=True)`?", "Keeps the summed dim as size 1 so the result broadcasts against x",
-      ["Keeps the original values", "Sums but doesn't remove anything", "Keeps the gradient"], "e.g. x / x.sum(dim=1, keepdim=True) normalizes rows."),
     s(code_block("x = torch.arange(6).reshape(2, 3)") + "\n`x[1]` = ?", ["tensor([3, 4, 5])", "[3, 4, 5]", "3 4 5", "3, 4, 5"],
       "arange(6) is 0..5; reshaped row by row, so row 1 is 3, 4, 5."),
     s(code_block("x = torch.arange(6).reshape(2, 3)") + "\n`x[:, 1]` = ?", ["tensor([1, 4])", "[1, 4]", "1 4", "1, 4"], "Column 1 of [[0, 1, 2], [3, 4, 5]]."),
     s(code_block("x = torch.arange(6).reshape(2, 3)") + "\n`x.T.reshape(-1)` = ?", ["tensor([0, 3, 1, 4, 2, 5])", "[0, 3, 1, 4, 2, 5]", "0 3 1 4 2 5", "0, 3, 1, 4, 2, 5"],
       "x.T is [[0, 3], [1, 4], [2, 5]]; reshape reads it row by row (and has to copy, since x.T isn't contiguous)."),
-    k("Which is the default layout for images in PyTorch?", "(N, C, H, W)", ["(N, H, W, C)", "(H, W, C)", "(C, N, H, W)"],
-      "Channels first. Convert from NumPy/PIL's (H, W, C) with permute(2, 0, 1)."),
 ]
 
 
 # ---------- mode entry point ----------
 
 def pytorch_question():
-    kind = random.choices(["shape", "grad", "bug", "write", "knowledge"], weights=[5, 1, 3, 3, 3])[0]
+    kind = random.choices(["shape", "grad", "bug", "write", "module", "concept"], weights=[5, 1, 3, 3, 4, 3])[0]
+    if kind == "module":
+        return module_question()
     if kind == "shape":
         return pick(SHAPES)
     if kind == "grad":

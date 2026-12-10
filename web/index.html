@@ -79,10 +79,11 @@
   .chip { min-height: 32px; padding: 4px 10px; font-size: 16px; background: var(--accent); max-width: 60vw;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .question {
-    font: 24px/32px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 18px;
+    font: 24px/32px var(--ui); white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 18px;
     user-select: text; -webkit-user-select: text; cursor: text; overflow-x: auto;
   }
   .question.small { font-size: 16px; line-height: 24px; }
+  .aligned { font-family: var(--mono); } /* matrix rows: columns must line up */
   .question .choice { font-size: 0.5em; line-height: 1.5; } /* multiple-choice options: half the question size */
 
   /* code: VS Code font and Dark+ colors in a dark panel */
@@ -92,6 +93,7 @@
     border: 1px solid #303136;
   }
   .codeblock .cl { padding: 0 16px; min-width: max-content; }
+  .codeblock .cl.cwrap { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; position: sticky; left: 0; }
   .codeblock .ln { display: inline-block; text-align: right; color: #858585; margin-right: 20px; user-select: none; -webkit-user-select: none; }
   .icode {
     font-family: var(--code); font-size: 15px; background: var(--code-bg); color: #d4d4d4; padding: 1px 5px;
@@ -106,7 +108,7 @@
   .question.loading { color: var(--muted); }
   .question::selection, .question *::selection { background: var(--accent); color: var(--text); }
   #answer {
-    width: 100%; font: 24px var(--mono); color: var(--text); background: var(--field); border: 2px solid var(--field);
+    width: 100%; font: 24px var(--ui); color: var(--text); background: var(--field); border: 2px solid var(--field);
     border-radius: 6px; padding: 10px 12px; outline: none;
   }
   #answer:focus, #codeAnswer:focus { border-color: var(--accent); }
@@ -120,9 +122,10 @@
   .keys button { font-family: var(--mono); min-width: 44px; padding: 8px 10px; flex: none; }
   .actions { margin-top: 10px; }
   .tip { margin-left: 8px; }
-  .out { font: 16px/24px var(--mono); white-space: pre-wrap; margin: 18px 0 0; overflow-x: auto; min-height: 0; }
+  .out { font: 16px/24px var(--ui); white-space: pre-wrap; margin: 18px 0 0; overflow-x: auto; min-height: 0; }
   .out:empty { display: none; }
-  #hint { color: var(--hint); }
+  #hint, #reveal { color: var(--hint); }
+  .out .codeblock { margin: 8px 0; }
   .correct { color: var(--good); } .incorrect { color: var(--bad); } .retry { color: var(--warn); } .done { color: var(--hint); }
 
   /* scratch paper */
@@ -130,10 +133,29 @@
   .shead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .shead b { margin-right: auto; }
   #scratchText {
-    flex: 1; width: 100%; resize: none; font: 16px/24px var(--mono); color: var(--text); background: var(--field);
+    flex: 1; width: 100%; resize: none; font: 16px/24px var(--ui); color: var(--text); background: var(--field);
     border: 2px solid var(--field); border-radius: 6px; padding: 10px 12px; outline: none;
   }
   #scratchText:focus { border-color: var(--accent); }
+  /* code runner, under the scratch paper */
+  .scratch { min-height: 760px; }
+  #scratchText { min-height: 160px; }
+  .runhead { margin-top: 14px; }
+  .langs { display: inline-flex; border-radius: 6px; overflow: hidden; }
+  .langs button { border-radius: 0; padding: 6px 12px; }
+  .langs button.on { background: var(--accent); }
+  #runCode {
+    flex: 1.3; min-height: 160px; width: 100%; resize: none; font: 14px/21px var(--code); color: #d4d4d4;
+    background: var(--code-bg); border: 2px solid var(--code-bg); border-radius: 6px; padding: 10px 12px; outline: none;
+    white-space: pre; overflow: auto; tab-size: 4; -webkit-font-smoothing: auto;
+  }
+  #runCode:focus { border-color: var(--accent); }
+  #runOut {
+    margin: 8px 0 0; max-height: 30%; min-height: 3em; overflow: auto; font: 13px/19px var(--code); color: #d4d4d4;
+    background: var(--code-bg); border-radius: 6px; padding: 8px 12px; white-space: pre-wrap; -webkit-font-smoothing: auto;
+  }
+  #runOut .err { color: var(--bad); }
+  #runOut .note { color: var(--muted); }
   .phone-only { display: none; }
 
   .loading-note { color: var(--muted); }
@@ -157,6 +179,14 @@
       transform: translateY(105%); transition: transform .2s ease; visibility: hidden;
     }
     .scratch.open { transform: none; visibility: visible; }
+    .scratch { height: 88dvh; }
+    #scratchText { flex: 0.7; min-height: 70px; }
+    #runCode { min-height: 90px; }
+    #runOut { max-height: 22%; }
+    .runhead { margin-top: 10px; gap: 6px; }
+    .runhead b { display: none; }
+    .runhead button { padding: 8px 10px; }
+    .runhead #runBtn { margin-left: auto; }
     .actions button { flex: 1; }
   }
 </style>
@@ -201,10 +231,12 @@
         <button id="submitBtn" class="accent" type="button">Submit</button>
         <button id="skipBtn" type="button">Skip</button>
         <button id="hintBtn" type="button">Hint</button>
+        <button id="revealBtn" type="button" hidden>Reveal code</button>
         <span class="muted tip" id="submitTip">Enter submits · Enter again for the next question</span>
       </div>
       <div class="out" id="feedback"></div>
       <div class="out" id="hint"></div>
+      <div class="out" id="reveal"></div>
     </section>
 
     <section class="card scratch" id="scratch">
@@ -214,6 +246,17 @@
         <button id="closeScratch" class="phone-only accent" type="button">Done</button>
       </div>
       <textarea id="scratchText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Scratch paper"></textarea>
+      <div class="shead runhead">
+        <b>Try code</b>
+        <span class="langs" role="group" aria-label="Language">
+          <button id="langPython" type="button">Python</button><button id="langCpp" type="button">C++</button>
+        </span>
+        <button id="clearRun" type="button">Clear</button>
+        <button id="runBtn" class="accent" type="button">Run ▶</button>
+      </div>
+      <textarea id="runCode" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Code to run"
+                placeholder="a few lines to try · Ctrl/⌘+Enter runs"></textarea>
+      <pre id="runOut"><span class="note">Output shows here.</span></pre>
     </section>
   </main>
 

@@ -78,6 +78,9 @@ def highlight(line, lang="python"):
 
 CHOICE_LINE = re.compile(r"^[a-g]\) ")
 FENCE = re.compile(r"^```(\w*)( numbered)?\s*$")
+# Lines whose columns must line up (matrix rows like "A = [  2  -1 ]"): drawn in the monospace pixel font;
+# everything else uses the proportional one (its narrow letters like l and i take less room)
+ALIGNED = re.compile(r"^\s*(\w+\s*=\s*)?\[.*\S\s{2,}\S.*\]\s*$")
 
 
 def code_block(code, lang="python", numbered=False):
@@ -85,9 +88,32 @@ def code_block(code, lang="python", numbered=False):
     return f"```{lang}{' numbered' if numbered else ''}\n{code.strip(chr(10))}\n```"
 
 
+COMMENT_LINE = re.compile(r"^(\s*)(#|//) ?(.*)$")
+
+
+def join_comments(lines, lang="python"):
+    """Join a comment paragraph written over several lines into one line, so the app can wrap it to the
+    screen width. Lines that are indented after the marker (aligned lists), end a list intro (:), or start
+    with "or:" stay separate."""
+    marker = "//" if lang == "cpp" else "#"
+    out = []
+    for line in lines:
+        here = COMMENT_LINE.match(line)
+        before = COMMENT_LINE.match(out[-1]) if out else None
+        here = here if here and here.group(2) == marker else None
+        before = before if before and before.group(2) == marker else None
+        if (here and before and here.group(1) == before.group(1) and here.group(2) == before.group(2)
+                and here.group(3) and before.group(3) and not here.group(3).startswith((" ", "or:", "use it:"))
+                and not before.group(3).startswith(" ") and not before.group(3).endswith(":")):
+            out[-1] = out[-1].rstrip() + " " + here.group(3)
+        else:
+            out.append(line)
+    return out
+
+
 def parse(text, lang="python"):
     """Question text -> blocks (JSON-friendly lists):
-         ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]], ...]], ...]]   (one entry per line)
+         ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]], ...], aligned], ...]]   (one per line)
          ["code", numbered, [[[token, str], ...], ...]]                                         (one entry per line)
     lang is used for inline `code` (code panels name their own language)."""
     blocks, lines = [], text.split("\n")
@@ -99,7 +125,8 @@ def parse(text, lang="python"):
             j = i + 1
             while j < len(lines) and lines[j].strip() != "```":
                 j += 1
-            blocks.append(["code", bool(fence.group(2)), [highlight(l, block_lang) for l in lines[i + 1:j]]])
+            code_lines = lines[i + 1:j] if fence.group(2) else join_comments(lines[i + 1:j], block_lang)
+            blocks.append(["code", bool(fence.group(2)), [highlight(l, block_lang) for l in code_lines]])
             i = j + 1
             continue
         if not blocks or blocks[-1][0] != "text":
@@ -108,7 +135,7 @@ def parse(text, lang="python"):
         for k, part in enumerate(re.split(r"`([^`]+)`", lines[i])):
             if part:
                 runs.append(["code", highlight(part, lang)] if k % 2 else ["plain", part])
-        blocks[-1][1].append([bool(CHOICE_LINE.match(lines[i])), runs])
+        blocks[-1][1].append([bool(CHOICE_LINE.match(lines[i])), runs, bool(ALIGNED.match(lines[i]))])
         i += 1
     # drop blank lines right before/after a code panel (the panel has its own spacing)
     for b in range(len(blocks)):

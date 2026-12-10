@@ -2,7 +2,6 @@
 
 Kinds of question:
   bug_question      - numbered code, answer with the line number; always explains the bug
-  choice_question   - multiple choice (answer with the letter or the option text)
   short_question    - a short typed answer, checked against accepted spellings
   output_question   - "what does this print?", the answer comes from actually running the Python
   python_code_question  - write 2-3 lines of Python; it's run against test cases
@@ -13,6 +12,7 @@ import io
 import random
 import re
 import sys
+import time
 
 from question import CORRECT, INCORRECT, RETRY, Question
 from rich import code_block
@@ -41,31 +41,7 @@ def bug_question(code, why, hint=None, lang="python"):
     return Question(prompt, grade, hint)
 
 
-# ---------- multiple choice / short answer ----------
-
-def choice_question(question, right, wrongs, why, hint=None):
-    options = [right] + list(wrongs)
-    random.shuffle(options)
-    letters = "abcdefg"
-    shown = "\n\n".join(f"{letters[i]}) {option}" for i, option in enumerate(options))  # blank line between choices
-    answer_letter = letters[options.index(right)]
-    prompt = f"{question}\n\n{shown}\n= ?: "
-
-    def grade(response):
-        r = response.strip().lower().rstrip(").").strip()
-        if len(r) == 1 and r in letters[:len(options)]:
-            chosen = r
-        else:
-            matches = [letters[i] for i, o in enumerate(options) if squash(o) == squash(r)]
-            if not matches:
-                return RETRY, f"Answer with a letter, a to {letters[len(options) - 1]}."
-            chosen = matches[0]
-        if chosen == answer_letter:
-            return CORRECT, f"Correct! {why}"
-        return INCORRECT, f"Incorrect ({answer_letter}) {right.replace('`', '')}). {why}"
-
-    return Question(prompt, grade, hint)
-
+# ---------- short answer ----------
 
 def squash(text):
     """Lowercase, no spaces, no trailing semicolon/period: for comparing short answers."""
@@ -134,32 +110,46 @@ class TookTooLong(Exception):
     pass
 
 
-def run_limited(code, namespace, limit=200_000):
-    """exec with a step limit, so an accidental infinite loop can't freeze the app."""
+def call_limited(function, *args, limit=2_000_000, seconds=3.0):
+    """Call with a step limit, so an accidental infinite loop can't freeze the app.
+    Counts bytecode ops (line events alone miss loops like `while True: pass`), with a time cap too."""
     steps = [0]
+    deadline = time.monotonic() + seconds
 
     def tracer(frame, event, arg):
+        if event == "call":
+            frame.f_trace_opcodes = True
         steps[0] += 1
-        if steps[0] > limit:
+        if steps[0] > limit or (steps[0] % 4096 == 0 and time.monotonic() > deadline):
             raise TookTooLong("took too long (infinite loop?)")
         return tracer
 
-    compiled = compile(code, "<your answer>", "exec")
     sys.settrace(tracer)
     try:
-        exec(compiled, namespace)
+        return function(*args)
     finally:
         sys.settrace(None)
 
 
-def python_code_question(task, cases, check, model, hint=None):
+def run_limited(code, namespace):
+    """exec with a step limit."""
+    compiled = compile(code, "<your answer>", "exec")
+    call_limited(exec, compiled, namespace)
+
+
+def python_code_question(task, cases, check, model, hint=None, forbid=(), require=()):
     """
     task:   what to write, naming the given variables and what to define
     cases:  list of dicts of given variables (each run starts from a fresh copy)
-    check:  function(namespace, case) -> True if the answer did the job for that case
+    check:  function(namespace, case) -> True if the answer did the job for that case,
+            or a string saying what went wrong
     model:  a model answer, shown after grading
+    forbid: list of (regex, message): shortcuts the exercise rules out (e.g. sorted() in "write a sort")
+    require: list of (regex, message): the technique the exercise is about (e.g. a set for fast lookups)
     """
     prompt = f"{task}\n(write Python; several lines are fine)\n= ?: "
+    model = annotate(model, "python")
+    wrong_tail = f"\n\nCorrect code:\n{code_block(model, 'python')}"
 
     def grade(response):
         code = response.strip("\n")
@@ -169,23 +159,34 @@ def python_code_question(task, cases, check, model, hint=None):
             compile(code, "<your answer>", "exec")
         except SyntaxError as e:
             return RETRY, f"Syntax error (line {e.lineno}): {e.msg}. Fix it and submit again."
+        without_comments = re.sub(r"#.*", "", code)
+        for regex, message in forbid:
+            if re.search(regex, without_comments):
+                return RETRY, f"{message} Change it and submit again."
+        for regex, message in require:
+            if not re.search(regex, without_comments):
+                return RETRY, f"{message} Change it and submit again."
         for case in cases:
             namespace = {k: (v.copy() if hasattr(v, "copy") else v) for k, v in case.items()}
             try:
                 run_limited(code, namespace)
             except Exception as e:
-                return INCORRECT, f"Incorrect, your code raised {type(e).__name__}: {e}\nModel answer:\n{model}"
+                return INCORRECT, f"Incorrect, your code raised {type(e).__name__}: {e}{wrong_tail}"
             try:
                 ok = check(namespace, case)
             except KeyError as e:  # the check looked up a name the answer never defined
-                return INCORRECT, f"Incorrect, your code needs to define {e.args[0]}.\nModel answer:\n{model}"
+                return INCORRECT, f"Incorrect, your code needs to define `{e.args[0]}`.{wrong_tail}"
             except Exception as e:
-                return INCORRECT, f"Incorrect, calling it raised {type(e).__name__}: {e}\nModel answer:\n{model}"
+                return INCORRECT, f"Incorrect, calling it raised {type(e).__name__}: {e}{wrong_tail}"
+            if isinstance(ok, str):
+                return INCORRECT, f"Incorrect: {ok}{wrong_tail}"
             if not ok:
                 given = ", ".join(f"{k} = {v!r}" for k, v in case.items())
-                return INCORRECT, f"Incorrect for {given}.\nModel answer:\n{model}"
-        return CORRECT, f"Correct! (passed {len(cases)} tests)\nModel answer:\n{model}"
+                where = f"for {given}" if given else "on the test inputs: it doesn't do what was asked"
+                return INCORRECT, f"Incorrect {where}.{wrong_tail}"
+        return CORRECT, f"Correct! (passed {len(cases)} tests)\n\nAlternative approach:\n{code_block(model, 'python')}"
 
+    return with_reveal(Question(prompt, grade, hint, multiline=True), model, "python")
     return Question(prompt, grade, hint, multiline=True)
 
 
@@ -209,10 +210,13 @@ def pattern_code_question(task, requirements, model, why="", hint=None, cpp=Fals
     bans = [(pattern(p, cpp), desc) for p, desc in forbid]
     lang = "C++" if cpp else "Python/PyTorch"
     prompt = f"{task}\n(write {lang}; a line or a few)\n= ?: "
-    tail = f"\nModel answer:\n{model}" + (f"\n{why}" if why else "")
+    code_lang = "cpp" if cpp else "python"
+    model = annotate(model, code_lang)
+    note = f"\n{why}" if why else ""
+    tail = f"\n\nCorrect code:\n{code_block(model, code_lang)}{note}"
 
     def grade(response):
-        code = re.sub(r"//.*|#.*", "", response) if cpp else re.sub(r"#.*", "", response)
+        code = re.sub(r"//.*", "", response) if cpp else re.sub(r"#.*", "", response)
         if not code.strip():
             return RETRY, "Write some code."
         for regex, desc in bans:
@@ -221,9 +225,40 @@ def pattern_code_question(task, requirements, model, why="", hint=None, cpp=Fals
         missing = [desc for alts, desc in reqs if not any(r.search(code) for r in alts)]
         if missing:
             return INCORRECT, "Incorrect, missing: " + "; ".join(missing) + tail
-        return CORRECT, f"Correct!{tail}"
+        return CORRECT, f"Correct!\n\nAlternative approach:\n{code_block(model, code_lang)}{note}"
 
-    return Question(prompt, grade, hint, multiline=True)
+    return with_reveal(Question(prompt, grade, hint, multiline=True), model, code_lang)
+
+
+def with_reveal(question, model, lang):
+    """Attach the model answer so the app can show it on request (the question stays open)."""
+    question.reveal = code_block(model, lang)
+    return question
+
+
+# ---------- commented model answers ----------
+
+def code_key(code, lang):
+    """The code with comments and blank lines removed: how a model answer finds its commented version."""
+    marker = "//" if lang == "cpp" else "#"
+    return "\n".join(kept for line in code.split("\n") if (kept := line.split(marker, 1)[0].strip()))
+
+
+_annotated = None
+
+
+def annotate(model, lang):
+    """The model answer with a comment on every line (annotated_*.py), or the bare model if there's none."""
+    global _annotated
+    if _annotated is None:
+        import annotated_cpp
+        import annotated_python
+        import annotated_pytorch
+        _annotated = {}
+        for module, block_lang in ((annotated_python, "python"), (annotated_pytorch, "python"), (annotated_cpp, "cpp")):
+            for block in module.ANNOTATED:
+                _annotated[(block_lang, code_key(block, block_lang))] = block.strip("\n")
+    return _annotated.get((lang, code_key(model, lang)), model)
 
 
 def pick(bank):

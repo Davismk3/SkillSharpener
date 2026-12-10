@@ -38,6 +38,9 @@ onmessage = async ({ data }) => {
       await ready;
       if (type === "next") result = JSON.parse(api.next_question(JSON.stringify(arg)));
       else if (type === "grade") result = JSON.parse(api.grade(arg.response, arg.seconds ?? null));
+      else if (type === "runPython") result = JSON.parse(api.run_python(arg));
+      else if (type === "cppRequest") result = JSON.parse(api.cpp_request(arg));
+      else if (type === "cppResult") result = JSON.parse(api.cpp_result(arg));
     }
     postMessage({ id, ok: true, result });
   } catch (err) {
