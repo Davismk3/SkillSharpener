@@ -3,6 +3,7 @@
 The expected outputs below were checked by compiling and running each snippet (tools/check_cpp.py)."""
 import random
 
+import cpp_oop
 from cpp_algorithms import ALGO_OUTPUTS, algorithm_question
 from coding import bug_question, pattern_code_question, pick, same_output
 from rich import code_block
@@ -487,7 +488,9 @@ KNOWLEDGE = [
 # ---------- mode entry point ----------
 
 def cpp_question():
-    kind = random.choices(["bug", "write", "algorithm", "output", "concept"], weights=[3, 3, 4, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 3, 4, 3, 3, 3])[0]
+    if kind == "classes":
+        return pick(cpp_oop.ALL)  # constructors, inheritance, operator overloading, lambdas
     if kind == "algorithm":
         return algorithm_question()
     if kind == "bug":

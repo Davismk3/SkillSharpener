@@ -1,5 +1,5 @@
 {
- "version": "fcc5c1efa36d",
+ "version": "9b05074ca906",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -9,12 +9,14 @@
   "coding.py",
   "combinatorics.py",
   "cpp_algorithms.py",
+  "cpp_oop.py",
   "cpp_questions.py",
   "diffeq.py",
   "games.py",
   "linalg.py",
   "main.py",
   "python_algorithms.py",
+  "python_oop.py",
   "python_questions.py",
   "pytorch_modules.py",
   "pytorch_questions.py",

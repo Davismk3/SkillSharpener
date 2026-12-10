@@ -6,6 +6,7 @@ from collections import Counter
 from coding import (bug_question, call_limited, output_question, pattern_code_question, pick, python_code_question,
                     short_question)
 from rich import code_block
+import python_oop
 from python_algorithms import algorithm_question
 from question import ask_in_terminal
 
@@ -654,7 +655,9 @@ KNOWLEDGE = CONCEPTS + [
 # ---------- mode entry point ----------
 
 def python_question():
-    kind = random.choices(["bug", "write", "algorithm", "output", "concept"], weights=[3, 3, 3, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 3, 3, 3, 3, 3])[0]
+    if kind == "classes":
+        return pick(python_oop.ALL)  # classes, __init__, inheritance, operator methods, lambdas
     if kind == "algorithm":
         return algorithm_question()
     if kind == "bug":

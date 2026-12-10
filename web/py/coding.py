@@ -187,7 +187,7 @@ def python_code_question(task, cases, check, model, hint=None, forbid=(), requir
                 given = ", ".join(f"{k} = {v!r}" for k, v in case.items())
                 where = f"for {given}" if given else "on the test inputs: it doesn't do what was asked"
                 return INCORRECT, f"Incorrect {where}.{wrong_tail}"
-        return CORRECT, f"Correct! (passed {len(cases)} tests)\n\nAlternative approach:\n{code_block(model, 'python')}"
+        return CORRECT, f"Correct! (passed {len(cases)} test{'s' * (len(cases) != 1)})\n\nAlternative approach:\n{code_block(model, 'python')}"
 
     return with_reveal(Question(prompt, grade, hint, multiline=True), model, "python")
     return Question(prompt, grade, hint, multiline=True)
