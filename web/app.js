@@ -470,7 +470,9 @@ async function run() {
   if (!code.trim()) { showRun("", "", "Type some code first."); return; }
   running = true;
   $("runBtn").disabled = true;
-  showRun("", "", runLang === "cpp" ? "Compiling…" : "Running…");
+  const torchNote = runLang === "python" && /\b(torch|numpy)\b/.test(code)
+    ? " (the first torch run downloads NumPy, about 8 MB)" : "";
+  showRun("", "", runLang === "cpp" ? "Compiling…" : "Running…" + torchNote);
   try {
     const result = runLang === "cpp" ? await runCpp(code) : await call("runPython", code);
     showRun(result.output, result.error);

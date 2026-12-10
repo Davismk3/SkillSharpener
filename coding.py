@@ -110,14 +110,17 @@ class TookTooLong(Exception):
     pass
 
 
-def call_limited(function, *args, limit=2_000_000, seconds=3.0):
+def call_limited(function, *args, limit=2_000_000, seconds=3.0, only_file=None):
     """Call with a step limit, so an accidental infinite loop can't freeze the app.
-    Counts bytecode ops (line events alone miss loops like `while True: pass`), with a time cap too."""
+    Counts bytecode ops (line events alone miss loops like `while True: pass`), with a time cap too.
+    only_file: count only code compiled under that file name (so library code like torch runs untraced)."""
     steps = [0]
     deadline = time.monotonic() + seconds
 
     def tracer(frame, event, arg):
         if event == "call":
+            if only_file and frame.f_code.co_filename != only_file:
+                return None  # library code: don't trace inside it
             frame.f_trace_opcodes = True
         steps[0] += 1
         if steps[0] > limit or (steps[0] % 4096 == 0 and time.monotonic() > deadline):

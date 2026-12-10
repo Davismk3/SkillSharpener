@@ -8,6 +8,7 @@ import builtins
 import io
 import os
 import re
+import sys
 import subprocess
 import tempfile
 import traceback
@@ -79,6 +80,10 @@ def python_error(error):
         detail = f" '{error.name}'"
         if kind == "UnboundLocalError":
             return f"error: variable '{error.name}' used before it was set{where}"
+    elif isinstance(error, ImportError) and getattr(error, "name", None):
+        if sys.platform == "emscripten" and error.name.split(".")[0] == "torch":
+            return f"error: {error.name} isn't in the browser's stand-in torch (the desktop app has the real one)"
+        detail = f" '{error.name}'"
     elif isinstance(error, AttributeError) and getattr(error, "name", None):
         detail = f" '{error.name}'"
     elif isinstance(error, KeyError) and error.args:
@@ -89,7 +94,8 @@ def python_error(error):
         return f"error: input() isn't available here{where}"
     summary = PY_ERRORS.get(kind, kind)
     if kind in ("ValueError", "AssertionError", "RuntimeError") and str(error):  # often raised on purpose
-        detail = f" ({str(error)[:60]})"
+        message = str(error).split("\n")[0]  # torch's shape errors are long but they're the useful part
+        detail = f" ({message[:110] + '…' if len(message) > 110 else message})"
     if kind == "Exception" or (kind not in PY_ERRORS and str(error)):  # raised by the user: show their message
         return f"error: {kind}: {str(error)[:80]}{where}"
     return f"error: {summary}{detail}{where}"
@@ -103,9 +109,14 @@ def run_python(code):
         compiled = compile(code, "<run>", "exec")
     except SyntaxError as error:
         return "", python_error(error)
+    for name in re.findall(r"^\s*(?:import|from)\s+([A-Za-z_]\w*)", code, re.M):
+        try:  # load libraries (torch takes seconds) before the infinite-loop timer starts
+            __import__(name)
+        except Exception:
+            pass  # the run itself reports it
     try:
         with redirect_stdout(out), redirect_stderr(out):
-            call_limited(exec, compiled, namespace, limit=5_000_000, seconds=3.0)
+            call_limited(exec, compiled, namespace, limit=5_000_000, seconds=3.0, only_file="<run>")
     except BaseException as error:  # SystemExit, KeyboardInterrupt from the user's code too
         if isinstance(error, SystemExit):
             return clip(out.getvalue()), ""

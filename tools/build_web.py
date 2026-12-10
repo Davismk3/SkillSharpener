@@ -25,6 +25,13 @@ def copy_python():
     for name in files:
         source = WEB / name if name == "web_api.py" else ROOT / name
         shutil.copy(source, out / name)
+    # the NumPy stand-in for torch (the code runner's `import torch` on the web)
+    lite = WEB / "torch_lite"
+    for path in sorted(lite.rglob("*.py")):
+        name = path.relative_to(lite).as_posix()
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, out / name)
+        files.append(name)
     return files
 
 
