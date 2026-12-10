@@ -4,6 +4,7 @@ import random
 import traceback
 
 from main import DEFAULT_MODES, MODES
+from question import retry_feedback
 from rich import lang_for, parse
 
 current = None
@@ -38,7 +39,9 @@ def grade(response, seconds=None):
         status, message = current.grade(response, seconds=seconds)
     else:
         status, message = current.grade(response)
-    return json.dumps({"status": status, "message": message, "rich": parse(message, lang_for(current_mode))})
+    shown, retryable = retry_feedback(current, status, message)  # wrong code: fix it and resubmit
+    return json.dumps({"status": status, "message": shown, "retryable": retryable,
+                       "rich": parse(shown, lang_for(current_mode))})
 
 
 # ---------- code runner (next to the scratch paper) ----------

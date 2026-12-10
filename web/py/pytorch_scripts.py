@@ -174,7 +174,7 @@ def function_check(name, cases, reference, grads=True, rel=1e-3):
             if grads and needs and not got.requires_grad:
                 return (f"the value is right, but it carries no gradient, so training can't use it (avoid .item(), "
                         f"float(), NumPy, and .detach() inside the loss{grads if isinstance(grads, str) else ''})")
-        return "ok", f"matches on {len(cases)} test inputs"
+        return "ok", f"matches on {len(cases)} test input{'s' * (len(cases) != 1)}"
     return check
 
 
@@ -1015,10 +1015,323 @@ def boundary_loss(model, a, b):
         "Evaluate both ends in one call: model(torch.tensor([[0.0], [1.0]])).")
 
 
+# ---------------------------------------------------------------- models from scratch (raw tensors, no nn layers)
+
+NO_LINEAR = [(r"nn\.Linear|nn\.Sequential", "Build it from raw tensors: no nn.Linear / nn.Sequential.")]
+
+
+def tensor_check(*names, tolerance=0.02):
+    """Fitted tensors must match the hidden ones: names of (variable, key of the true values in `given`)."""
+    def check(ns, given, torch):
+        report = []
+        for name, key in names:
+            if name not in ns:
+                return f"your code needs to define `{name}`"
+            value = ns[name]
+            if not isinstance(value, torch.Tensor):
+                return f"`{name}` should be a tensor"
+            true = torch.tensor(given[key])
+            got = value.detach().float().reshape(-1)
+            if got.numel() != true.numel():
+                return f"`{name}` should have {true.numel()} numbers (shape {tuple(true.shape)}), not {tuple(value.shape)}"
+            err = float((got - true.reshape(-1)).abs().max())
+            if err > tolerance:
+                shown = ", ".join(f"{v:.3f}" for v in got.tolist())
+                truth = ", ".join(f"{v:.3f}" for v in true.reshape(-1).tolist())
+                return (f"after training, {name} = [{shown}] but the data was made with [{truth}] (each must be "
+                        f"within {tolerance}). Train for more epochs or raise the learning rate.")
+            report.append(f"{name} off by at most {err:.4f}")
+        return "ok", "; ".join(report)
+    return check
+
+
+def accuracy_check(logits_of, needed=0.97):
+    """logits_of(ns, given, torch) -> predictions to compare with given["labels"] (or a message)."""
+    def check(ns, given, torch):
+        try:
+            with torch.no_grad():
+                pred = logits_of(ns, given, torch)
+        except KeyError as e:
+            return f"your code needs to define `{e.args[0]}`"
+        if isinstance(pred, str):
+            return pred
+        accuracy = float((pred == given["labels"]).float().mean())
+        if accuracy < needed:
+            return f"after training, only {accuracy:.0%} of the points are classified right (needs {needed:.0%})"
+        return "ok", f"training accuracy {accuracy:.0%}"
+    return check
+
+
+def einsum_dot_question():
+    w_true = [round(random.uniform(-2, 2), 2) for _ in range(3)]
+    b_true = round(random.uniform(-1, 1), 2)
+
+    def setup(torch):
+        xs = torch.randn(100, 3)
+        targets = xs @ torch.tensor(w_true) + b_true
+        return {"data": [(xs[i], targets[i]) for i in range(100)], "_w": w_true, "_b": [b_true]}
+    return torch_code_question(
+        "`data` is a list of 100 `(x, target)` pairs: `x` is a `(3,)` tensor and `target` a 0-d tensor, made with "
+        "`target = w . x + b` for a weight vector and bias you don't know. Learn them from scratch with raw tensors "
+        "(no `nn.Linear`): `w` of shape `(3,)` from `torch.randn` and `b` = zeros of shape `(1,)`, both with "
+        "`requires_grad=True`, and `opt = torch.optim.SGD([w, b], lr=1e-2)`. Loop over `data` one pair at a time "
+        "(for several epochs): predict with `torch.einsum`, take the squared error, `backward()`, `step()`. At the "
+        "end `w` and `b` must be within 0.02 of the true values.",
+        tensor_check(("w", "_w"), ("b", "_b")),
+        r"""
+import torch                            # tensors, autograd and optimizers
+
+w = torch.randn(3, requires_grad=True)  # the weights: random start, tracked by autograd
+b = torch.zeros(1, requires_grad=True)  # the bias: start at 0, also tracked
+opt = torch.optim.SGD([w, b], lr=1e-2)  # SGD updates exactly the tensors in this list
+
+for epoch in range(20):                 # 20 passes over the data
+    for x, target in data:              # one (x, target) pair per step: "stochastic" GD
+        opt.zero_grad()                     # clear previous .grad values
+        pred = torch.einsum("i,i->", w, x) + b   # dot product: sum over i of w[i]*x[i], plus b -> (1,)
+        loss = (pred - target).pow(2).mean()     # squared error (mean makes it a 0-d tensor)
+        loss.backward()                     # populates w.grad, b.grad
+        opt.step()                          # w -= lr * w.grad; b -= lr * b.grad
+""",
+        "\"i,i->\" means: both inputs share index i, and i is missing from the output, so it's summed: a dot "
+        "product. A model is just tensors with requires_grad=True plus the formula that uses them; nn.Linear only "
+        "packages the same thing.",
+        "Two nested loops: epochs, then `for x, target in data:`; inside, the usual zero_grad / loss / backward / "
+        "step.",
+        setup=setup,
+        require=TRAINS + [(r"einsum\s*\(", "Compute the prediction with torch.einsum."),
+                          (r"requires_grad\s*=\s*True", "Make w and b with requires_grad=True.")],
+        forbid=NO_LINEAR)
+
+
+def matrix_regression_question():
+    W_true = [[round(random.uniform(-2, 2), 2) for _ in range(2)] for _ in range(3)]
+    b_true = [round(random.uniform(-1, 1), 2) for _ in range(2)]
+
+    def setup(torch):
+        X = torch.randn(64, 3)
+        return {"X": X, "Y": X @ torch.tensor(W_true) + torch.tensor(b_true), "_W": W_true, "_b": b_true}
+    return torch_code_question(
+        "`X` is `(64, 3)` and `Y` is `(64, 2)`, made with `Y = X W + b` for an unknown `W` `(3, 2)` and `b` `(2,)`. "
+        "Learn them from scratch: raw tensors `W` (random, `(3, 2)`) and `b` (zeros, `(2,)`) with "
+        "`requires_grad=True`, predictions for the whole batch with `torch.einsum` (or `@`), an MSE loss, and an "
+        "optimizer over `[W, b]`. At the end `W` and `b` must be within 0.02 of the true values.",
+        tensor_check(("W", "_W"), ("b", "_b")),
+        r"""
+import torch                                  # tensors, autograd and optimizers
+
+W = torch.randn(3, 2, requires_grad=True)     # 3 inputs -> 2 outputs
+b = torch.zeros(2, requires_grad=True)        # one bias per output
+opt = torch.optim.SGD([W, b], lr=0.1)         # full-batch gradient descent on both
+
+for step in range(500):                       # every step sees all 64 rows
+    opt.zero_grad()                           # clear W.grad and b.grad
+    # "ni,io->no": for each row n and output o, sum over input i of X[n,i]*W[i,o]
+    # (the same as X @ W); b (2,) broadcasts over the 64 rows
+    pred = torch.einsum("ni,io->no", X, W) + b
+    loss = ((pred - Y) ** 2).mean()           # mean over all 64 x 2 entries
+    loss.backward()                           # fills W.grad (3, 2) and b.grad (2,)
+    opt.step()                                # one update
+""",
+        "Batching is just one more index: n runs over the rows, and the einsum (or @) handles all of them at once, "
+        "which is far faster than looping in Python.",
+        "pred = torch.einsum(\"ni,io->no\", X, W) + b gives (64, 2).",
+        setup=setup,
+        require=TRAINS + [(r"einsum\s*\(|@|matmul", "Compute the predictions with torch.einsum (or @)."),
+                          (r"requires_grad\s*=\s*True", "Make W and b with requires_grad=True.")],
+        forbid=NO_LINEAR)
+
+
+def blobs_setup(torch):
+    rng = random.Random(11)
+    points, labels = [], []
+    for label, (cx, cy) in enumerate([(-1.5, -1.5), (1.5, 1.5)]):
+        for _ in range(50):
+            points.append([cx + rng.gauss(0, 0.6), cy + rng.gauss(0, 0.6)])
+            labels.append(label)
+    return {"X": torch.tensor(points), "y": torch.tensor(labels, dtype=torch.float32),
+            "labels": torch.tensor(labels, dtype=torch.float32)}
+
+
+def logistic_question():
+    def predict(ns, given, torch):
+        w, b = ns["w"], ns["b"]
+        z = (given["X"] @ w.detach().reshape(-1) + b.detach().reshape(-1)).reshape(-1)
+        return (z > 0).float()
+    return torch_code_question(
+        "Logistic regression from scratch. `X` is `(100, 2)` (points in two clouds) and `y` is `(100,)` with 0.0 or "
+        "1.0 for each point's cloud. Make raw parameters `w` `(2,)` and `b` `(1,)` with `requires_grad=True`; the "
+        "logit for each point is `X @ w + b` (shape `(100,)`); train with binary cross-entropy on the logits (write "
+        "it out, or use `F.binary_cross_entropy_with_logits`). At the end, `(X @ w + b > 0)` must match `y` for at "
+        "least 97% of the points.",
+        accuracy_check(predict),
+        r"""
+import torch                                   # tensors and autograd
+import torch.nn.functional as F                # the stable BCE-on-logits function
+
+w = torch.zeros(2, requires_grad=True)         # one weight per feature
+b = torch.zeros(1, requires_grad=True)         # the bias (shifts the boundary line)
+opt = torch.optim.SGD([w, b], lr=0.1)          # plain gradient descent
+
+for step in range(500):                        # full-batch steps
+    opt.zero_grad()                            # clear old gradients
+    logits = X @ w + b                         # (100, 2) @ (2,) -> (100,); b broadcasts
+    # sigmoid + binary cross-entropy in one numerically stable step
+    loss = F.binary_cross_entropy_with_logits(logits, y)
+    loss.backward()                            # gradients for w and b
+    opt.step()                                 # update
+
+accuracy = ((X @ w + b > 0).float() == y).float().mean()   # fraction on the right side
+print(accuracy.item())                         # 1.0 for these well-separated clouds
+""",
+        "The model is one line, w . x + b = 0, splitting the plane; training rotates and shifts it until the clouds "
+        "fall on opposite sides. sigmoid(logit) is the predicted probability of class 1.",
+        "logits = X @ w + b; loss = F.binary_cross_entropy_with_logits(logits, y).",
+        setup=blobs_setup,
+        require=TRAINS + [(r"requires_grad\s*=\s*True", "Make w and b with requires_grad=True.")],
+        forbid=NO_LINEAR)
+
+
+def manual_mlp_question():
+    def check(ns, given, torch):
+        for name, shape in (("W1", (1, 16)), ("b1", (16,)), ("W2", (16, 1)), ("b2", (1,))):
+            if name not in ns or not isinstance(ns[name], torch.Tensor):
+                return f"your code needs to define the tensor `{name}` with shape {shape}"
+            if tuple(ns[name].shape) != shape:
+                return f"`{name}` should have shape {shape}, not {tuple(ns[name].shape)}"
+        x = torch.linspace(-2, 2, 21).unsqueeze(1)
+        with torch.no_grad():
+            pred = torch.tanh(x @ ns["W1"] + ns["b1"]) @ ns["W2"] + ns["b2"]
+        err = float((pred - torch.sin(x)).abs().max())
+        if err > 0.05:
+            return (f"after training, tanh(x @ W1 + b1) @ W2 + b2 is off from sin(x) by up to {err:.3f} (needs 0.05). "
+                    "Train longer or use a larger learning rate.")
+        return "ok", f"largest error after training: {err:.4f}"
+    return torch_code_question(
+        "A two-layer network with hand-written gradient descent (no `torch.optim`, no `nn` layers). Fit `sin(x)` at "
+        "`x = torch.linspace(-2, 2, 21).unsqueeze(1)` `(21, 1)`. Parameters: `W1` `(1, 16)`, `b1` `(16,)`, `W2` "
+        "`(16, 1)`, `b2` `(1,)`, all with `requires_grad=True`; the model is `tanh(x @ W1 + b1) @ W2 + b2`. Each step: "
+        "compute the MSE, call `backward()`, then inside `torch.no_grad()` subtract `lr * p.grad` from every parameter "
+        "and reset its gradient. At the end the model must be within 0.05 of `sin(x)` at every point.",
+        check,
+        r"""
+import torch                                        # tensors and autograd
+
+x = torch.linspace(-2, 2, 21).unsqueeze(1)          # (21, 1) inputs
+y = torch.sin(x)                                    # (21, 1) targets
+
+W1 = (torch.randn(1, 16) * 0.5).requires_grad_()    # input -> 16 hidden units (scaled start)
+b1 = torch.zeros(16, requires_grad=True)            # hidden biases
+W2 = (torch.randn(16, 1) * 0.5).requires_grad_()    # 16 hidden units -> output
+b2 = torch.zeros(1, requires_grad=True)             # output bias
+params = [W1, b1, W2, b2]                           # everything gradient descent updates
+lr = 0.1                                            # step size
+
+for step in range(5000):                            # full-batch gradient descent
+    hidden = torch.tanh(x @ W1 + b1)                # (21, 16) hidden activations
+    pred = hidden @ W2 + b2                         # (21, 1) predictions
+    loss = ((pred - y) ** 2).mean()                 # MSE
+    loss.backward()                                 # fills p.grad for all four tensors
+    with torch.no_grad():                           # the update itself must not be recorded
+        for p in params:                            # what optimizer.step() does for SGD
+            p -= lr * p.grad                        # in place, so p stays the same leaf tensor
+            p.grad.zero_()                          # what optimizer.zero_grad() does
+""",
+        "This is all torch.optim.SGD does. The update has to happen under no_grad (otherwise autograd would try to "
+        "track it), and in place (p -= ...), because p = p - ... would make a new, non-leaf tensor. "
+        "(torch.randn(...) * 0.5 is a computed tensor, so .requires_grad_() is applied after scaling.)",
+        "with torch.no_grad(): for p in params: p -= lr * p.grad; p.grad.zero_()",
+        require=[(r"\.backward\s*\(", "Call loss.backward() to compute the gradients."),
+                 (r"no_grad", "Update the parameters inside torch.no_grad()."),
+                 (r"\.grad\.zero_\s*\(|\.grad\s*=\s*None", "Reset the gradients each step (p.grad.zero_()).")],
+        forbid=NO_LINEAR + [(r"torch\.optim|optim\.", "Write the update yourself: no torch.optim.")])
+
+
+def softmax_regression_question():
+    def predict(ns, given, torch):
+        W, b = ns["W"], ns["b"]
+        if tuple(W.shape) != (2, 3):
+            return f"`W` should be (2, 3) (2 features in, 3 classes out), not {tuple(W.shape)}"
+        return (given["X"] @ W + b).argmax(1)
+    return torch_code_question(
+        "Softmax regression from scratch. `X` is `(90, 2)` (points from three clusters) and `labels` `(90,)` holds "
+        "class ids 0-2 (long). Make raw parameters `W` `(2, 3)` and `b` `(3,)` with `requires_grad=True`, compute "
+        "the logits with `torch.einsum` (`(90, 3)`), train with cross-entropy and an optimizer. At the end the "
+        "largest logit must give the right class for at least 97% of the points.",
+        accuracy_check(predict),
+        r"""
+import torch                                       # tensors and autograd
+import torch.nn.functional as F                    # cross_entropy
+
+W = torch.zeros(2, 3, requires_grad=True)          # 2 features -> one score per class
+b = torch.zeros(3, requires_grad=True)             # one bias per class
+opt = torch.optim.Adam([W, b], lr=0.05)            # Adam on the two raw tensors
+
+for step in range(300):                            # full-batch steps
+    opt.zero_grad()                                # clear old gradients
+    # "nd,dc->nc": for each point n and class c, sum over features d of X[n,d]*W[d,c]
+    logits = torch.einsum("nd,dc->nc", X, W) + b   # (90, 3)
+    loss = F.cross_entropy(logits, labels)         # log-softmax + NLL, averaged
+    loss.backward()                                # gradients for W and b
+    opt.step()                                     # update
+
+pred = (torch.einsum("nd,dc->nc", X, W) + b).argmax(dim=1)   # predicted class per point
+print((pred == labels).float().mean().item())      # 1.0 here
+""",
+        "It's logistic regression with one weight column per class: each class gets a linear score, and softmax "
+        "turns the 3 scores into probabilities.",
+        "logits = torch.einsum(\"nd,dc->nc\", X, W) + b, then F.cross_entropy(logits, labels).",
+        setup=clusters_setup,
+        require=TRAINS + [(r"einsum\s*\(", "Compute the logits with torch.einsum."),
+                          (r"requires_grad\s*=\s*True", "Make W and b with requires_grad=True.")],
+        forbid=NO_LINEAR)
+
+
+def bilinear_question():
+    A_true = [[round(random.uniform(-2, 2), 2) for _ in range(2)] for _ in range(2)]
+
+    def setup(torch):
+        xs, ys = torch.randn(200, 2), torch.randn(200, 2)
+        targets = torch.einsum("ni,ij,nj->n", xs, torch.tensor(A_true), ys)
+        return {"data": [(xs[i], ys[i], targets[i]) for i in range(200)], "_A": A_true}
+    return torch_code_question(
+        "`data` is a list of 200 `(x, y, target)` triples: `x` and `y` are `(2,)` tensors and `target` is the 0-d "
+        "bilinear form `x^T A y` for an unknown `(2, 2)` matrix `A`. Learn `A` from scratch: a raw `(2, 2)` tensor "
+        "`A` of zeros with `requires_grad=True`, an SGD optimizer on `[A]`, and a loop over the triples (for several "
+        "epochs) predicting with a single three-operand `torch.einsum`. At the end `A` must be within 0.02 of the "
+        "true matrix.",
+        tensor_check(("A", "_A")),
+        r"""
+import torch                                        # tensors, autograd and optimizers
+
+A = torch.zeros(2, 2, requires_grad=True)           # the matrix to learn, starting at 0
+opt = torch.optim.SGD([A], lr=0.05)                 # SGD on that one tensor
+
+for epoch in range(10):                             # 10 passes over the 200 triples
+    for x, y, target in data:                       # one triple per step
+        opt.zero_grad()                             # clear A.grad
+        # "i,ij,j->": sum over i and j of x[i] * A[i,j] * y[j], i.e. x^T A y, a 0-d tensor
+        pred = torch.einsum("i,ij,j->", x, A, y)
+        loss = (pred - target) ** 2                 # squared error for this triple
+        loss.backward()                             # A.grad = 2 * (pred - target) * outer(x, y)
+        opt.step()                                  # A -= lr * A.grad
+""",
+        "einsum takes any number of operands: every index that's missing from the output is summed. The gradient of "
+        "x^T A y with respect to A is the outer product of x and y, so each step nudges A toward the data.",
+        "pred = torch.einsum(\"i,ij,j->\", x, A, y)",
+        setup=setup,
+        require=TRAINS + [(r"einsum\s*\(", "Predict with torch.einsum."),
+                          (r"requires_grad\s*=\s*True", "Make A with requires_grad=True.")],
+        forbid=NO_LINEAR)
+
+
+
 TRAIN = [sin_question, square_question, product_question, line_question, loader_question, xor_question,
          clusters_question, decay_question, spring_question]
 LOSSES = [mse_question, huber_question, bce_question, cross_entropy_question, weighted_question, l2_question,
           cosine_question, hinge_question, kl_question]
 PHYSICS = [div_grid_question, div_autograd_question, curl_question, lorentz_question, rigid_question,
            angular_momentum_question, energy_question, heat_question, boundary_question]
-ALL = TRAIN + LOSSES + PHYSICS
+SCRATCH = [einsum_dot_question, matrix_regression_question, logistic_question, manual_mlp_question,
+           softmax_regression_question, bilinear_question]
+ALL = TRAIN + LOSSES + PHYSICS + SCRATCH

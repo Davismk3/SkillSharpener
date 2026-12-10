@@ -47,8 +47,11 @@ def mish(input, inplace=False):  # noqa: A002
 
 
 def softplus(input, beta=1.0, threshold=20.0):  # noqa: A002
-    x = input * beta
-    return torch.where(x > threshold, input, (x.relu() + (-x.abs()).exp().log1p()) / beta)
+    """log(1 + exp(beta x)) / beta, computed stably; its gradient is sigmoid(beta x) (0.5 at x = 0)."""
+    x = input._a * beta
+    out = np.where(x > threshold, input._a, (np.maximum(x, 0) + np.log1p(np.exp(-np.abs(x)))) / beta)
+    slope = np.where(x > threshold, 1.0, 1 / (1 + np.exp(-x))).astype(input._a.dtype)
+    return _make(out.astype(input._a.dtype), (input,), lambda g: [g * slope], "Softplus")
 
 
 def sigmoid(input):  # noqa: A002

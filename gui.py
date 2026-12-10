@@ -12,7 +12,7 @@ from pathlib import Path
 from tkinter import ttk
 
 import rich
-from question import CORRECT, DONE, INCORRECT, RETRY
+from question import CORRECT, DONE, INCORRECT, RETRY, retry_feedback
 
 C = {
     "bg": "#1e1f22",       # window
@@ -264,7 +264,8 @@ class App:
         self.submit_button = ttk.Button(buttons, text="Submit", style="Accent.TButton",
                                         command=self.on_enter)
         self.submit_button.pack(side="left")
-        ttk.Button(buttons, text="Skip", command=self.next_question).pack(side="left", padx=8)
+        self.skip_button = ttk.Button(buttons, text="Skip", command=self.next_question)
+        self.skip_button.pack(side="left", padx=8)
         self.hint_button = ttk.Button(buttons, text="Hint", command=self.show_hint)
         self.hint_button.pack(side="left")
         self.reveal_button = ttk.Button(buttons, text="Reveal code", command=self.show_reveal)
@@ -295,6 +296,8 @@ class App:
                 traceback.print_exc()  # show the bug in the terminal instead of hiding it
                 continue
         self.answered = False
+        self.missed = False  # a write-code question answered wrong once: it stays open for another try
+        self.skip_button.configure(text="Skip")
         self.first_key = None
         self.mode_label.configure(text=mode.upper())
         if mode == "C++" and self.run_lang != "cpp":  # the code runner follows the question's language
@@ -544,8 +547,18 @@ class App:
         else:
             status, message = self.question.grade(response)
         color = {CORRECT: C["good"], INCORRECT: C["bad"], RETRY: C["warn"], DONE: C["hint"]}[status]
-        self.show_rich(self.feedback, message, color)
+        shown, retryable = retry_feedback(self.question, status, message)
+        self.show_rich(self.feedback, shown, color)
         if status == RETRY:
+            return
+        if retryable:  # wrong code: it scores as a miss, but stays open to fix and resubmit
+            self.started_at += time.monotonic() - submitted_at
+            if not self.missed:
+                self.missed = True
+                self.attempted += 1
+                self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
+                self.skip_button.configure(text="Next  →")
+            self.answer_widget().focus_set()
             return
 
         self.answered = True
@@ -553,12 +566,13 @@ class App:
         self.times.append(self.stop_timer())
         mean = sum(self.times) / len(self.times)
         self.average_label.configure(text=f"Avg  {self.format_time(mean)} / question")
-        if status != DONE:  # typing results aren't right/wrong, so they don't count in the score
+        if status != DONE and not self.missed:  # typing isn't right/wrong; a fixed miss already counted
             self.attempted += 1
             self.correct += status == CORRECT
             self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
         self.show_rich(self.reveal_text, "")  # the feedback shows the code now
         self.submit_button.configure(text="Next  →")
+        self.skip_button.configure(text="Skip")
 
     # ---------- answer box ----------
 

@@ -29,19 +29,6 @@ SENTENCES = [
     "Gradient descent: take a small step downhill, then repeat.",
 ]
 
-ALL_CAPS = [
-    "WARNING: DO NOT OPEN THIS DOOR WHILE THE ALARM IS ACTIVE!",
-    "THE CONFERENCE STARTS AT 9:00 A.M. SHARP, IN ROOM B-12.",
-    "URGENT: SERVER MAINTENANCE TONIGHT FROM 10 P.M. TO 2 A.M.",
-    "KEEP CALM AND CARRY ON; HELP IS ON THE WAY.",
-    "FINAL SALE! EVERYTHING MUST GO, NO RETURNS, NO EXCEPTIONS.",
-    "NASA, NOAA, AND THE ESA SHARED DATA ON THE SOLAR STORM.",
-    "PLEASE SIGN IN AT THE FRONT DESK BEFORE ENTERING (THANK YOU).",
-    "STOP! LOOK BOTH WAYS, THEN CROSS THE STREET.",
-    "BREAKING NEWS: LOCAL TEAM WINS THE CHAMPIONSHIP, 3-2!",
-    "IS THIS THE REAL LIFE? IS THIS JUST FANTASY?",
-]
-
 PANGRAMS = [  # every letter of the alphabet
     "The quick brown fox jumps over the lazy dog.",
     "Pack my box with five dozen liquor jugs.",
@@ -55,8 +42,6 @@ PANGRAMS = [  # every letter of the alphabet
     "Crazy Fredrick bought many very exquisite opal jewels.",
     "We promptly judged antique ivory buckles for the next prize.",
     "A wizard's job is to vex chumps quickly in fog.",
-    "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG!",
-    "JACKDAWS LOVE MY BIG SPHINX OF QUARTZ.",
 ]
 
 PY_CODE = [
@@ -102,7 +87,53 @@ CPP_CODE = [
     "template <typename T> T clamp(T x, T lo, T hi);",
 ]
 
-KINDS = [(SENTENCES, 3), (ALL_CAPS, 1), (PANGRAMS, 2), (PY_CODE, 2), (CPP_CODE, 2)]
+CPP_SYMBOLS = [
+    # C++ dense with symbols: ::, <>, &, ->, ~, ^, |=, quotes and escapes
+    "std::to_string(cat); std::array<int, 3> dog;",
+    "std::map<std::string, int> ages{{\"ann\", 31}, {\"bo\", 7}};",
+    "auto [lo, hi] = std::minmax(a, b); int span = hi - lo;",
+    "node->next = std::move(head); head = std::move(node);",
+    "if ((a && !b) || (c ^ d)) flags |= 0x0F;",
+    "mask &= ~(1u << bit); x >>= 2; y <<= 1;",
+    "std::unique_ptr<int[]> buf(new int[n]{});",
+    "char nul = '\\0'; const char* tab = \"\\t\";",
+    "std::function<int(int)> f = [&](int k) { return k % m; };",
+    "double mean = static_cast<double>(sum) / std::max<size_t>(n, 1);",
+    "std::unordered_set<char> seen; seen.insert('#');",
+    "constexpr std::size_t k_max = 1'000'000;",
+    "std::vector<std::vector<int>> grid(rows, std::vector<int>(cols, -1));",
+    "std::cout << std::setw(8) << std::fixed << 3.14 << std::endl;",
+    "template <class... Ts> void log(Ts&&... args);",
+    "sv.remove_prefix(1); // skip the leading '@'",
+    "int* q = &arr[0]; *(q + 2) = 7; /* third slot */",
+    "std::pair<int, int> pt = {x, y}; pt.second--;",
+    "if (auto it = m.find(key); it != m.end()) return it->second;",
+    "std::array<char, 4> tag = {'a', 'b', '$', '%'};",
+]
+
+PY_SYMBOLS = [
+    # Python dense with symbols: *, **, @, :=, [::], f-string formats, raw strings
+    "def log(*args, **kwargs): print(*args, sep=\" | \")",
+    "@functools.lru_cache(maxsize=None)",
+    "rev = s[::-1]; head, *tail = items",
+    "if (n := len(queue)) > 10: queue.popleft()",
+    "total = sum(x ** 2 for x in xs if x % 3 != 0)",
+    "flags = (a & b) | (c ^ ~d) << 2",
+    "key = lambda pair: (-pair[1], pair[0])",
+    "path = f\"{root}/{name!r}_{i:03d}.txt\"",
+    "matrix = [[0] * cols for _ in range(rows)]",
+    "pattern = re.compile(r\"^\\w+@\\w+\\.com$\")",
+    "merged = {**defaults, **overrides, \"debug\": True}",
+    "a, b = b, a + b; x = y = z = 0",
+    "assert 0 <= p <= 1, f\"bad p: {p!r}\"",
+    "y = w @ x.T + b[:, None]  # broadcast over columns",
+    "except (KeyError, ValueError) as err: log.warning(\"%s\", err)",
+    "nums.sort(key=abs); print(nums[-3:], end=\"\\n\\n\")",
+]
+
+KINDS = [(SENTENCES, 3), (PANGRAMS, 2), (PY_CODE, 2), (CPP_CODE, 2), (CPP_SYMBOLS, 2), (PY_SYMBOLS, 2)]
+CPP_TEXTS = (CPP_CODE, CPP_SYMBOLS)
+CODE_TEXTS = (PY_CODE, CPP_CODE, CPP_SYMBOLS, PY_SYMBOLS)
 
 session = {"chars": 0, "errors": 0, "seconds": 0.0, "typed": 0}  # running totals for the session averages
 
@@ -134,8 +165,9 @@ def mistakes(target, typed, limit=3):
 def typing_question():
     texts = random.choices([texts for texts, _ in KINDS], weights=[w for _, w in KINDS])[0]
     target = random.choice(texts)
-    is_code = texts in (PY_CODE, CPP_CODE)
-    shown = code_block(target, "cpp" if texts is CPP_CODE else "python") if is_code else target
+    is_code = any(texts is code for code in CODE_TEXTS)
+    is_cpp = any(texts is code for code in CPP_TEXTS)
+    shown = code_block(target, "cpp" if is_cpp else "python") if is_code else target
     prompt = f"Type this exactly:\n\n{shown}\n\n= ?: "
 
     def grade(response, seconds=None):

@@ -27,6 +27,22 @@ class Question:
         return self.prompt.rstrip().removesuffix(":").rstrip()
 
 
+# Write-code questions can be fixed and resubmitted after a wrong answer, so the first feedback leaves out the
+# answer (which follows one of these markers in the message); Reveal code shows it on request.
+ANSWER_MARKERS = ("\n\nCorrect code:\n", "\n\nModel answer:\n", "\n\nCorrect answer: ")
+TRY_AGAIN = "\nFix it and submit again, or use Reveal code to see an answer."
+
+
+def retry_feedback(question, status, message):
+    """-> (message to show, retryable). A wrong answer to a write-code question (one with a model answer to
+    reveal) stays open: show what went wrong, not the answer."""
+    if status != INCORRECT or not getattr(question, "reveal", None):
+        return message, False
+    cuts = [message.find(marker) for marker in ANSWER_MARKERS if marker in message]
+    short = message[:min(cuts)] if cuts else message
+    return short + TRY_AGAIN, True
+
+
 def result(correct, answer_text):
     return (CORRECT, "Correct!") if correct else (INCORRECT, f"Incorrect ({answer_text})")
 
@@ -49,7 +65,14 @@ def ask_in_terminal(question):
         if response.strip().lower() == "reveal" and getattr(question, "reveal", None):
             print(plain(question.reveal) + "\n(answer still open: write your own, or type this one)")
             continue
+        if response.strip().lower() == "next" and getattr(question, "tried", False):
+            return
         status, message = question.grade(response, seconds=seconds) if question.timed else question.grade(response)
+        shown, retryable = retry_feedback(question, status, message)
+        if retryable:
+            question.tried = True
+            print(plain(shown).replace("Reveal code", "reveal") + " (or type next to move on)")
+            continue
         print(plain(message))
         if status != RETRY:
             return

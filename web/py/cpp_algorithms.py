@@ -68,6 +68,7 @@ def fill_question(code, twin, function, inputs, ref, answers, why, hint=None):
     inputs() -> list of argument tuples; ref: a correct Python solution; answers: accepted spellings, first shown."""
     prompt = f"Fill in the blank {BLANK} (one expression):\n\n{code_block(code.strip(chr(10)), 'cpp')}\n\n{BLANK} = ?: "
     best = answers[0]
+    answer = f"\n\nCorrect answer: `{best}`. {why}"
 
     def strict(value):
         return Strict(strict(v) for v in value) if isinstance(value, list) else value
@@ -80,7 +81,7 @@ def fill_question(code, twin, function, inputs, ref, answers, why, hint=None):
             return CORRECT, f"Correct! {why}"
         python = cpp_to_python(answer)
         if python is None:
-            return INCORRECT, f"Incorrect: expected `{best}` (or something equivalent that I couldn't check automatically). {why}"
+            return INCORRECT, f"Incorrect: that doesn't match the expected expression, and I couldn't run it to check.{answer}"
         namespace = {"INT_MAX": 2**31 - 1, "INT_MIN": -2**31, "Strict": Strict}
         try:
             exec(twin.replace("{B}", f"({python})"), namespace)
@@ -89,17 +90,18 @@ def fill_question(code, twin, function, inputs, ref, answers, why, hint=None):
                 got = call_limited(namespace[function], *[strict(copy.deepcopy(a)) for a in args])
                 if got != expected:
                     shown = ", ".join(repr(a) for a in args)
-                    return INCORRECT, f"Incorrect: with that, `{function}({shown})` gives `{got!r}`, not `{expected!r}`. Expected `{best}`. {why}"
+                    return INCORRECT, f"Incorrect: with that, `{function}({shown})` gives `{got!r}`, not `{expected!r}`.{answer}"
         except TookTooLong:
-            return INCORRECT, f"Incorrect: with that, the loop never ends. Expected `{best}`. {why}"
+            return INCORRECT, f"Incorrect: with that, the loop never ends.{answer}"
         except NameError as e:
-            return INCORRECT, f"Incorrect: `{e.name}` isn't a variable in this code. Expected `{best}`. {why}"
+            return INCORRECT, f"Incorrect: `{e.name}` isn't a variable in this code.{answer}"
         except Exception as e:
-            return INCORRECT, f"Incorrect: with that, it fails ({type(e).__name__}: {e}). Expected `{best}`. {why}"
+            return INCORRECT, f"Incorrect: with that, it fails ({type(e).__name__}: {e}).{answer}"
         return CORRECT, f"Correct! (it passed the tests; the usual way is `{best}`) {why}"
 
     question = Question(prompt, grade, hint)
     question.accepted = answers  # tools/check_cpp.py compiles the code with these filled in
+    question.reveal = code_block(code.strip(chr(10)).replace(BLANK, best), "cpp")  # Reveal code: the filled-in code
     return question
 
 

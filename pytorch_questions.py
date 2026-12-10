@@ -9,7 +9,7 @@ import re
 from coding import bug_question, pattern_code_question, pick, short_question
 from rich import code_block
 from pytorch_modules import module_question
-from pytorch_scripts import LOSSES, PHYSICS, TRAIN
+from pytorch_scripts import LOSSES, PHYSICS, SCRATCH, TRAIN
 from question import CORRECT, INCORRECT, RETRY, Question, ask_in_terminal
 
 ERROR = "error"
@@ -728,10 +728,10 @@ KNOWLEDGE = CONCEPTS + [
 # ---------- mode entry point ----------
 
 def pytorch_question():
-    kind = random.choices(["shape", "grad", "bug", "write", "module", "concept", "train", "loss", "physics"],
-                          weights=[5, 1, 3, 3, 4, 3, 3, 2, 3])[0]
-    if kind in ("train", "loss", "physics"):  # long questions that run the answer (pytorch_scripts.py)
-        return pick({"train": TRAIN, "loss": LOSSES, "physics": PHYSICS}[kind])
+    kind = random.choices(["shape", "grad", "bug", "write", "module", "concept", "train", "scratch", "loss", "physics"],
+                          weights=[5, 1, 3, 3, 4, 3, 3, 2, 2, 3])[0]
+    if kind in ("train", "scratch", "loss", "physics"):  # long questions that run the answer (pytorch_scripts.py)
+        return pick({"train": TRAIN, "scratch": SCRATCH, "loss": LOSSES, "physics": PHYSICS}[kind])
     if kind == "module":
         return module_question()
     if kind == "shape":

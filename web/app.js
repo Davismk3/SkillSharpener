@@ -35,6 +35,7 @@ const call = (type, arg) => new Promise((resolve, reject) => {
 let modes = [];
 let question = null;      // { mode, text, hint }
 let answered = false;
+let missed = false;       // a write-code question answered wrong once: it stays open for another try
 let busy = false;
 let correct = 0, attempted = 0;
 const times = [];
@@ -95,6 +96,8 @@ async function nextQuestion() {
   busy = true;
   stopTimer();
   answered = false;
+  missed = false;
+  $("skipBtn").textContent = "Skip";
   firstKeyAt = null;
   $("question").className = "question loading";
   $("question").textContent = "…";
@@ -259,6 +262,16 @@ async function submit() {
   else $("feedback").textContent = result.message;
   $("feedback").className = "out " + result.status;
   if (result.status === "retry") return;
+  if (result.retryable) { // wrong code: it scores as a miss, but stays open to fix and resubmit
+    if (!missed) {
+      missed = true;
+      attempted += 1;
+      $("score").textContent = `Score ${correct} / ${attempted}`;
+      $("skipBtn").textContent = "Next →";
+    }
+    answer.focus();
+    return;
+  }
   $("reveal").textContent = ""; // the feedback shows the code now
   $("revealBtn").hidden = true;
 
@@ -266,12 +279,13 @@ async function submit() {
   times.push(stopTimer());
   const mean = times.reduce((a, b) => a + b, 0) / times.length;
   $("avg").textContent = `Avg ${formatTime(mean)} / question`;
-  if (result.status !== "done") { // typing results aren't right/wrong, so they don't count in the score
+  if (result.status !== "done" && !missed) { // typing isn't right/wrong; a fixed miss already counted
     attempted += 1;
     if (result.status === "correct") correct += 1;
     $("score").textContent = `Score ${correct} / ${attempted}`;
   }
   $("submitBtn").textContent = "Next →";
+  $("skipBtn").textContent = "Skip";
 }
 
 // Show the model answer but keep the question open: another approach may be right too.
