@@ -3,6 +3,7 @@
 Graded by running the answer with torch (the real one on the desktop; the NumPy stand-in in web/torch_lite in the
 browser) and checking what it produced: how well the trained model fits, the fitted parameters, or the loss value
 on test tensors. Every model answer passes in both."""
+import ast
 import io
 import math
 import random
@@ -25,16 +26,56 @@ def load_torch():
     return torch
 
 
+def with_stand_ins(model, stand_ins):
+    """The model answer with the stand-in data lines added after its imports."""
+    lines = model.strip("\n").split("\n")
+    after = max((i + 1 for i, line in enumerate(lines) if line.startswith(("import ", "from "))), default=0)
+    block = [f"{name} = {value}" for name, value in stand_ins.items()]
+    width = max(len(line) for line in block) + 2
+    block = [f"{line:<{width}}# stand-in data: grading swaps in the real {name}"
+             for line, name in zip(block, stand_ins)]
+    return "\n" + "\n".join(lines[:after] + [""] + block + lines[after:]) + "\n"
+
+
+def drop_stand_ins(tree, names):
+    """Remove top-level assignments to the stand-in names; returns the names that were assigned."""
+    def targets(node):
+        if isinstance(node, ast.Name):
+            return [node.id]
+        if isinstance(node, (ast.Tuple, ast.List)):
+            return [name for element in node.elts for name in targets(element)]
+        return [None]
+    kept, assigned = [], set()
+    for statement in tree.body:
+        if isinstance(statement, (ast.Assign, ast.AnnAssign)) and statement.value is not None:
+            found = [name for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
+                     for name in targets(target)]
+            if found and all(name in names for name in found):
+                assigned.update(found)
+                continue
+        kept.append(statement)
+    tree.body = kept
+    return assigned
+
+
 def torch_code_question(task, check, model, why="", hint=None, setup=None, require=(), forbid=(), seconds=15,
-                        script=True):
+                        script=True, stand_ins=None):
     """
     task:    what to write
     check:   function(namespace, given, torch) -> True / ("ok", detail) when it worked, or a string saying what's wrong
     model:   a model answer (commented), shown after grading
-    setup:   function(torch) -> dict of tensors the task says are given
+    setup:   function(torch) -> dict of the data (keys starting with _ are hidden answers)
+    stand_ins: {name: expression}: the script starts by defining the data with these (ones / zeros of the right
+             shape) so it runs on its own; grading drops those lines and runs it on the real data instead
     require: [(regex, message)] the technique the question is about; forbid: [(regex, message)] shortcuts ruled out
     """
     kind = "a complete script" if script else "the function; a few lines"
+    stand_ins = stand_ins or {}
+    if stand_ins:
+        lines = "\n".join(f"{name} = {value}" for name, value in stand_ins.items())
+        task += ("\nStart your script with stand-in data of the right shape (grading swaps these lines for the real "
+                 f"data):\n{code_block(lines, 'python')}")
+        model = with_stand_ins(model, stand_ins)
     prompt = f"{task}\n(write PyTorch: {kind})\n= ?: "
     wrong_tail = f"\n\nModel answer:\n{code_block(model, 'python')}"
     note = f"\n{why}" if why else ""
@@ -44,9 +85,16 @@ def torch_code_question(task, check, model, why="", hint=None, setup=None, requi
         if not code.strip():
             return RETRY, "Write some code."
         try:
-            compiled = compile(code, "<your answer>", "exec")
+            tree = ast.parse(code, "<your answer>")
         except SyntaxError as e:
             return RETRY, f"Syntax error (line {e.lineno}): {e.msg}. Fix it and submit again."
+        assigned = drop_stand_ins(tree, stand_ins)
+        missing = [name for name in stand_ins if name not in assigned]
+        if missing:
+            needed = "; ".join(f"{name} = {stand_ins[name]}" for name in missing)
+            return RETRY, (f"Start the script by defining the stand-in data: {needed} (grading swaps it for the real "
+                           "data). Add it and submit again.")
+        compiled = compile(tree, "<your answer>", "exec")
         bare = re.sub(r"#.*", "", code)
         for regex, message in forbid:
             if re.search(regex, bare):
@@ -302,7 +350,7 @@ def line_question():
         X = torch.linspace(-1, 1, 50).unsqueeze(1)
         return {"X": X, "Y": a * X + b, "_slope": a, "_intercept": b}
     return torch_code_question(
-        "`X` and `Y` are given, both `(50, 1)`: points on a straight line `Y = a*X + b` (you don't know `a` or `b`). "
+        "The data: `X` and `Y`, both `(50, 1)`, points on a straight line `Y = a*X + b` (you don't know `a` or `b`). "
         "Fit them with `model = nn.Linear(1, 1)` using gradient descent (`torch.optim.SGD`). When your script ends, "
         "`model.weight` and `model.bias` must match `a` and `b` to within 0.01.",
         params_check(("model.weight.item()", "_slope"), ("model.bias.item()", "_intercept")),
@@ -328,7 +376,7 @@ print(model.weight.item(), model.bias.item())   # the fitted a and b
         "This is linear regression trained the neural-network way; the same loop trains any model. (The exact answer "
         "also comes from least squares: torch.linalg.lstsq.)",
         "model = nn.Linear(1, 1); SGD(model.parameters(), lr=0.1); 1000 steps of the usual loop.",
-        setup=setup, require=TRAINS)
+        setup=setup, stand_ins={'X': 'torch.ones(50, 1)', 'Y': 'torch.zeros(50, 1)'}, require=TRAINS)
 
 
 def loader_question():
@@ -338,7 +386,7 @@ def loader_question():
         X = torch.rand(64, 1) * 2 - 1
         return {"X": X, "Y": a * X + b, "_slope": a, "_intercept": b}
     return torch_code_question(
-        "`X` and `Y` are given, both `(64, 1)`, with `Y = a*X + b`. Train `model = nn.Linear(1, 1)` in mini-batches: "
+        "The data: `X` and `Y`, both `(64, 1)`, with `Y = a*X + b`. Train `model = nn.Linear(1, 1)` in mini-batches: "
         "wrap them in a `TensorDataset`, loop over a `DataLoader(..., batch_size=16, shuffle=True)` for several epochs, "
         "and take one optimizer step per batch. At the end `model.weight` and `model.bias` must match `a` and `b` "
         "to within 0.01.",
@@ -369,7 +417,7 @@ for epoch in range(200):                              # one epoch = one pass ove
 ''',
         "Mini-batches make each step cheaper and noisier; with shuffle=True every epoch sees the data in a new order.",
         "TensorDataset(X, Y) -> DataLoader(dataset, batch_size=16, shuffle=True); two nested loops: epochs, batches.",
-        setup=setup,
+        setup=setup, stand_ins={'X': 'torch.ones(64, 1)', 'Y': 'torch.zeros(64, 1)'},
         require=TRAINS + [(r"DataLoader\s*\(", "Use a DataLoader for the mini-batches."),
                           (r"TensorDataset\s*\(", "Wrap X and Y in a TensorDataset.")])
 
@@ -481,7 +529,7 @@ print(accuracy.item())            # 1.0 for these well-separated clusters
         "CrossEntropyLoss wants raw logits (N, C) and integer class ids (N,), not one-hot vectors and not softmax "
         "outputs.",
         "The last layer is nn.Linear(hidden, 3); loss = nn.CrossEntropyLoss()(model(X), labels).",
-        setup=clusters_setup, require=TRAINS)
+        setup=clusters_setup, stand_ins={'X': 'torch.ones(90, 2)', 'labels': 'torch.zeros(90, dtype=torch.long)'}, require=TRAINS)
 
 
 def decay_question():
@@ -517,7 +565,7 @@ print(A.item(), k.item())         # the fitted amplitude and decay rate
         "Gradient descent fits any differentiable formula, not just neural networks: the parameters can be the "
         "physical constants themselves.",
         "A = torch.tensor(1.0, requires_grad=True), same for k; torch.optim.Adam([A, k], lr=0.05).",
-        setup=setup, require=TRAINS)
+        setup=setup, stand_ins={'t': 'torch.ones(20)', 'y': 'torch.zeros(20)'}, require=TRAINS)
 
 
 def spring_question():
@@ -528,7 +576,7 @@ def spring_question():
         return {"x": x, "force": -k * x, "_k": k}
     return torch_code_question(
         "Hooke's law: a spring pulls back with force `F = -k x`. `x` (displacements, shape `(30,)`) and `force` "
-        "(measured forces, shape `(30,)`) are given; `k` is unknown. Write `class Spring(nn.Module)` with one learnable "
+        "(measured forces, shape `(30,)`) are the data; `k` is unknown. Write `class Spring(nn.Module)` with one learnable "
         "parameter `self.k` (start it at 1.0) and a `forward(self, x)` that returns `-self.k * x`. Then make "
         "`model = Spring()` and train it on `x`, `force`. At the end `model.k` must be within 0.01 of the true `k`.",
         params_check(("model.k", "_k")),
@@ -562,7 +610,7 @@ print(model.k.item())             # the fitted spring constant
         "Wrapping physical constants in an nn.Module gives you parameters(), state_dict() and the usual training loop "
         "for free.",
         "self.k = nn.Parameter(torch.tensor(1.0)); forward returns -self.k * x; train with SGD.",
-        setup=setup, require=TRAINS + [(r"class\s+Spring\s*\(\s*(nn|torch\.nn)\.Module\s*\)",
+        setup=setup, stand_ins={'x': 'torch.ones(30)', 'force': 'torch.zeros(30)'}, require=TRAINS + [(r"class\s+Spring\s*\(\s*(nn|torch\.nn)\.Module\s*\)",
                                                "Define class Spring(nn.Module)."),
                                               (r"nn\.Parameter\s*\(", "Make k an nn.Parameter.")])
 
@@ -1098,7 +1146,7 @@ for epoch in range(20):                 # 20 passes over the data
         "packages the same thing.",
         "Two nested loops: epochs, then `for x, target in data:`; inside, the usual zero_grad / loss / backward / "
         "step.",
-        setup=setup,
+        setup=setup, stand_ins={'data': '[(torch.ones(3), torch.zeros(())) for _ in range(100)]'},
         require=TRAINS + [(r"einsum\s*\(", "Compute the prediction with torch.einsum."),
                           (r"requires_grad\s*=\s*True", "Make w and b with requires_grad=True.")],
         forbid=NO_LINEAR)
@@ -1136,7 +1184,7 @@ for step in range(500):                       # every step sees all 64 rows
         "Batching is just one more index: n runs over the rows, and the einsum (or @) handles all of them at once, "
         "which is far faster than looping in Python.",
         "pred = torch.einsum(\"ni,io->no\", X, W) + b gives (64, 2).",
-        setup=setup,
+        setup=setup, stand_ins={'X': 'torch.ones(64, 3)', 'Y': 'torch.zeros(64, 2)'},
         require=TRAINS + [(r"einsum\s*\(|@|matmul", "Compute the predictions with torch.einsum (or @)."),
                           (r"requires_grad\s*=\s*True", "Make W and b with requires_grad=True.")],
         forbid=NO_LINEAR)
@@ -1187,7 +1235,7 @@ print(accuracy.item())                         # 1.0 for these well-separated cl
         "The model is one line, w . x + b = 0, splitting the plane; training rotates and shifts it until the clouds "
         "fall on opposite sides. sigmoid(logit) is the predicted probability of class 1.",
         "logits = X @ w + b; loss = F.binary_cross_entropy_with_logits(logits, y).",
-        setup=blobs_setup,
+        setup=blobs_setup, stand_ins={'X': 'torch.ones(100, 2)', 'y': 'torch.zeros(100)'},
         require=TRAINS + [(r"requires_grad\s*=\s*True", "Make w and b with requires_grad=True.")],
         forbid=NO_LINEAR)
 
@@ -1281,7 +1329,7 @@ print((pred == labels).float().mean().item())      # 1.0 here
         "It's logistic regression with one weight column per class: each class gets a linear score, and softmax "
         "turns the 3 scores into probabilities.",
         "logits = torch.einsum(\"nd,dc->nc\", X, W) + b, then F.cross_entropy(logits, labels).",
-        setup=clusters_setup,
+        setup=clusters_setup, stand_ins={'X': 'torch.ones(90, 2)', 'labels': 'torch.zeros(90, dtype=torch.long)'},
         require=TRAINS + [(r"einsum\s*\(", "Compute the logits with torch.einsum."),
                           (r"requires_grad\s*=\s*True", "Make W and b with requires_grad=True.")],
         forbid=NO_LINEAR)
@@ -1319,7 +1367,7 @@ for epoch in range(10):                             # 10 passes over the 200 tri
         "einsum takes any number of operands: every index that's missing from the output is summed. The gradient of "
         "x^T A y with respect to A is the outer product of x and y, so each step nudges A toward the data.",
         "pred = torch.einsum(\"i,ij,j->\", x, A, y)",
-        setup=setup,
+        setup=setup, stand_ins={'data': '[(torch.ones(2), torch.ones(2), torch.zeros(())) for _ in range(200)]'},
         require=TRAINS + [(r"einsum\s*\(", "Predict with torch.einsum."),
                           (r"requires_grad\s*=\s*True", "Make A with requires_grad=True.")],
         forbid=NO_LINEAR)
