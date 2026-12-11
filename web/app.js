@@ -41,6 +41,7 @@ let correct = 0, attempted = 0;
 const times = [];
 let startedAt = 0, timerId = null;
 let firstKeyAt = null; // typing mode: speed is timed from the first keystroke
+let speechQuestion = null;
 
 // ---------- mode menu ----------
 
@@ -149,12 +150,15 @@ function showQuestion() {
   setQuestionText(question);
   $("speechControls").hidden = !question.speech;
   if (question.speech) {
+    speechQuestion = question;
     $("keys").hidden = true;
     if ("speechSynthesis" in window) {
       speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(question.text.replaceAll("×", "times").replaceAll("^", " to the power of ")));
-    }
-  }
+      const utterance = new SpeechSynthesisUtterance(question.text.replaceAll("×", "times").replaceAll("^", " to the power of "));
+      utterance.onend = () => { if (question === speechQuestion && !answered) startListening(true); };
+      speechSynthesis.speak(utterance);
+    } else startListening(true);
+  } else speechQuestion = null;
   $("hintBtn").disabled = !question.hint;
   $("revealBtn").hidden = !question.reveal;
   $("submitBtn").disabled = false;
@@ -180,19 +184,21 @@ function showQuestion() {
 }
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-$("listenBtn").addEventListener("click", () => {
+function startListening(automatic = false) {
   if (!SpeechRecognition) { $("speechStatus").textContent = "Voice recognition isn't available in this browser. Try Chrome, or type the answer below."; answer.hidden = false; answer.focus(); return; }
   const recognition = new SpeechRecognition();
   recognition.lang = navigator.language || "en-US";
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
   $("listenBtn").disabled = true;
-  $("speechStatus").textContent = "Listening…";
+  $("speechStatus").textContent = automatic ? "Listening for your answer…" : "Listening…";
   recognition.onresult = (event) => { answer.value = event.results[0][0].transcript; $("speechStatus").textContent = `Heard: “${answer.value}”`; submit(); };
   recognition.onerror = (event) => { $("speechStatus").textContent = event.error === "not-allowed" ? "Microphone access is blocked. Allow it in browser settings." : "Didn't catch that. Tap to try again."; };
   recognition.onend = () => { $("listenBtn").disabled = false; };
-  recognition.start();
-});
+  try { recognition.start(); }
+  catch { $("listenBtn").disabled = false; $("speechStatus").textContent = "Tap Speak answer to start the microphone."; }
+}
+$("listenBtn").addEventListener("click", () => startListening());
 
 // ---------- a mode's own settings (typing custom's text, 24's target), shown with its questions ----------
 
@@ -418,7 +424,13 @@ async function submit() {
   if (result.rich) renderRich($("feedback"), result.rich);
   else $("feedback").textContent = result.message;
   $("feedback").className = "out " + result.status;
-  if (result.status === "retry") return;
+  if (result.status === "retry") {
+    if (question.speech) {
+      const currentQuestion = question;
+      speakFeedbackThen(result.message, () => { if (question === currentQuestion && !answered) startListening(true); });
+    }
+    return;
+  }
   if (result.retryable) { // wrong code: it scores as a miss, but stays open to fix and resubmit
     if (!missed) {
       missed = true;
@@ -443,6 +455,10 @@ async function submit() {
   }
   $("submitBtn").textContent = "Next →";
   $("skipBtn").textContent = "Skip";
+  if (question.speech) {
+    const currentQuestion = question;
+    speakFeedbackThen(result.message, () => { if (question === currentQuestion && answered) nextQuestion(); });
+  }
 }
 
 // Show the model answer but keep the question open: another approach may be right too.
@@ -454,6 +470,19 @@ function showReveal() {
 
 function showHint() {
   if (question && question.hint) $("hint").textContent = "Hint: " + question.hint;
+}
+
+function speakFeedbackThen(message, next) {
+  if (!("speechSynthesis" in window)) { setTimeout(next, 2200); return; }
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(message);
+  let continued = false;
+  const continueOnce = () => { if (continued) return; continued = true; setTimeout(next, 800); };
+  utterance.onend = continueOnce;
+  utterance.onerror = continueOnce;
+  speechSynthesis.speak(utterance);
+  // Keep the session moving if a browser voice fails to emit its completion event.
+  setTimeout(continueOnce, Math.max(5000, message.length * 95));
 }
 
 // ---------- timer ----------
