@@ -482,7 +482,7 @@ function speakFeedbackThen(message, next) {
   utterance.onerror = continueOnce;
   speechSynthesis.speak(utterance);
   // Keep the session moving if a browser voice fails to emit its completion event.
-  setTimeout(continueOnce, Math.max(5000, message.length * 95));
+  setTimeout(continueOnce, Math.max(3200, message.length * 70));
 }
 
 // ---------- timer ----------

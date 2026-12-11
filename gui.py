@@ -135,6 +135,8 @@ class App:
         self.times = []                        # seconds taken on each graded question
         self.started_at = None
         self.timer_job = None
+        self.afk_submit_job = None
+        self.afk_advance_job = None
         self.panels = {}  # Text widget -> its rounded code panels (Canvases)
         self.math_boxes = {}  # Text widget -> its math boxes (Canvases)
         self.math_fonts = {}
@@ -267,12 +269,14 @@ class App:
         self.setup_question_tags(self.question_text, MONO_BIG)
         frame.bind("<Configure>", lambda e: self.root.after_idle(self.fit_question_height), add="+")
 
-        self.entry = tk.Entry(frame, font=TEXT_BIG, bg=C["field"], fg=C["text"],
+        self.entry_var = tk.StringVar()
+        self.entry = tk.Entry(frame, textvariable=self.entry_var, font=TEXT_BIG, bg=C["field"], fg=C["text"],
                               insertbackground=C["text"], relief="flat", highlightthickness=2,
                               highlightbackground=C["field"], highlightcolor=C["accent"])
         self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
         self.entry.bind("<Return>", self.on_enter)
         self.entry.bind("<Key>", self.note_first_key, add="+")
+        self.entry_var.trace_add("write", self.afk_answer_changed)
 
         # Multi-line box for write-the-code questions (shown instead of the entry).
         self.code_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=6, width=1, wrap="none",
@@ -315,6 +319,12 @@ class App:
     def next_question(self, mode=None):
         mode = mode or random.choice(self.selected_modes())
         self.current_mode = mode
+        if self.afk_submit_job:
+            self.root.after_cancel(self.afk_submit_job)
+            self.afk_submit_job = None
+        if self.afk_advance_job:
+            self.root.after_cancel(self.afk_advance_job)
+            self.afk_advance_job = None
         for _ in range(5):  # if a generator ever fails (e.g. a bad random draw), just draw again
             try:
                 self.question = self.modes[mode]()
@@ -717,6 +727,11 @@ class App:
         shown, retryable = retry_feedback(self.question, status, message)
         self.show_rich(self.feedback, shown, color)
         if status == RETRY:
+            if self.current_mode == "level 1":
+                self.answered = True
+                self.attempted += 1
+                self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
+                self.speak_afk_feedback_then_next(shown)
             return
         if retryable:  # wrong code: it scores as a miss, but stays open to fix and resubmit
             self.started_at += time.monotonic() - submitted_at
@@ -740,6 +755,36 @@ class App:
         self.show_rich(self.reveal_text, "")  # the feedback shows the code now
         self.submit_button.configure(text="Next  →")
         self.skip_button.configure(text="Skip")
+        if self.current_mode == "level 1":
+            self.speak_afk_feedback_then_next(shown)
+
+    def afk_answer_changed(self, *_):
+        if self.current_mode != "level 1" or self.answered or not self.entry_var.get().strip():
+            return
+        if self.afk_submit_job:
+            self.root.after_cancel(self.afk_submit_job)
+        # macOS Dictation inserts its transcript into the focused answer field. Submit once it pauses.
+        self.afk_submit_job = self.root.after(1300, self.submit_afk_answer)
+
+    def submit_afk_answer(self):
+        self.afk_submit_job = None
+        if self.current_mode == "level 1" and not self.answered and self.entry_var.get().strip():
+            self.on_enter()
+
+    def speak_afk_feedback_then_next(self, message):
+        if sys.platform == "darwin":
+            try:
+                process = subprocess.Popen(["say", message], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                def wait_for_voice():
+                    if process.poll() is None:
+                        self.afk_advance_job = self.root.after(150, wait_for_voice)
+                    elif self.current_mode == "level 1" and self.answered:
+                        self.afk_advance_job = self.root.after(700, self.next_question)
+                wait_for_voice()
+                return
+            except OSError:
+                pass
+        self.afk_advance_job = self.root.after(2500, self.next_question)
 
     # ---------- answer box ----------
 
