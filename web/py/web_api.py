@@ -3,35 +3,62 @@ import json
 import random
 import traceback
 
-from main import DEFAULT_MODES, MODES
+from identities import reference
+from main import CATEGORIES, DEFAULT_MODES, MODE_SETTINGS, MODES
 from question import retry_feedback
-from rich import lang_for, parse
+from rich import is_math, lang_for, parse
 
 current = None
 current_mode = ""
 
 
 def modes():
-    return json.dumps({"modes": list(MODES), "defaults": DEFAULT_MODES})
+    return json.dumps({"modes": list(MODES), "defaults": DEFAULT_MODES, "categories": CATEGORIES,
+                       "identities": reference()})
 
 
-def next_question(selected_json):
-    global current, current_mode
-    selected = [name for name in json.loads(selected_json) if name in MODES] or list(MODES)
-    for _ in range(20):  # if a generator ever fails (e.g. a bad random draw), just draw again
-        mode = random.choice(selected)
-        try:
-            current = MODES[mode]()
-            current_mode = mode
-            break
-        except Exception:
-            traceback.print_exc()  # shows in the browser console
+def describe(mode):
+    """The current question as JSON for app.js."""
+    settings = getattr(current, "settings", None)
     return json.dumps({"mode": mode, "text": current.text, "hint": current.hint,
                        "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
-                       "rich": parse(current.text, lang_for(mode)),
+                       "rich": parse(current.text, lang_for(mode), is_math(mode)),
                        "needs_torch": getattr(current, "needs_torch", False),
-                       "reveal": parse(current.reveal, lang_for(mode)) if getattr(current, "reveal", None) else None})
+                       "settings": settings.describe() if settings else None,
+                       "finish_at": getattr(current, "finish_at", None),  # typing: score at this many characters
+                       "reveal": parse(current.reveal, lang_for(mode), is_math(mode)) if getattr(current, "reveal", None) else None})
+
+
+def make(mode):
+    global current, current_mode
+    current, current_mode = MODES[mode](), mode
+    return describe(mode)
+
+
+def next_question(request_json):
+    """request: {"modes": [ticked mode names], "settings": {mode: {key: value}} saved in the browser}."""
+    request = json.loads(request_json)
+    for mode, values in (request.get("settings") or {}).items():
+        if mode in MODE_SETTINGS:
+            MODE_SETTINGS[mode].apply(values)  # saved values were valid when saved; a bad one is just skipped
+    selected = [name for name in request.get("modes", []) if name in MODES] or list(MODES)
+    for _ in range(20):  # if a generator ever fails (e.g. a bad random draw), just draw again
+        mode = random.choice(selected)
+        try:
+            return make(mode)
+        except Exception:
+            traceback.print_exc()  # shows in the browser console
+    raise RuntimeError("couldn't make a question")
+
+
+def apply_settings(request_json):
+    """request: {"mode", "values"}. Returns {"error"} or a new question of that mode made with the new values."""
+    request = json.loads(request_json)
+    problem = MODE_SETTINGS[request["mode"]].apply(request["values"])
+    if problem:
+        return json.dumps({"error": problem})
+    return make(request["mode"])
 
 
 def grade(response, seconds=None):
@@ -41,7 +68,7 @@ def grade(response, seconds=None):
         status, message = current.grade(response)
     shown, retryable = retry_feedback(current, status, message)  # wrong code: fix it and resubmit
     return json.dumps({"status": status, "message": shown, "retryable": retryable,
-                       "rich": parse(shown, lang_for(current_mode))})
+                       "rich": parse(shown, lang_for(current_mode), is_math(current_mode))})
 
 
 # ---------- code runner (next to the scratch paper) ----------

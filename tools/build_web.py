@@ -37,7 +37,7 @@ def copy_python():
 
 def copy_fonts():
     (WEB / "fonts").mkdir(exist_ok=True)
-    for font in (ROOT / "fonts").glob("*.ttf"):
+    for font in [*(ROOT / "fonts").glob("*.ttf"), *(ROOT / "fonts").glob("*.otf"), ROOT / "fonts" / "LATIN-MODERN-LICENSE.txt"]:
         shutil.copy(font, WEB / "fonts" / font.name)
 
 

@@ -3,7 +3,7 @@
 import difflib
 import random
 
-from question import DONE, RETRY, Question, ask_in_terminal
+from question import DONE, RETRY, Question, Settings, ask_in_terminal
 from rich import code_block
 
 SENTENCES = [
@@ -131,11 +131,13 @@ PY_SYMBOLS = [
     "nums.sort(key=abs); print(nums[-3:], end=\"\\n\\n\")",
 ]
 
-KINDS = [(SENTENCES, 3), (PANGRAMS, 2), (PY_CODE, 2), (CPP_CODE, 2), (CPP_SYMBOLS, 2), (PY_SYMBOLS, 2)]
+WORD_KINDS = [(SENTENCES, 3), (PANGRAMS, 2)]
+CODE_KINDS = [(PY_CODE, 2), (CPP_CODE, 2), (CPP_SYMBOLS, 2), (PY_SYMBOLS, 2)]
 CPP_TEXTS = (CPP_CODE, CPP_SYMBOLS)
-CODE_TEXTS = (PY_CODE, CPP_CODE, CPP_SYMBOLS, PY_SYMBOLS)
 
 session = {"chars": 0, "errors": 0, "seconds": 0.0, "typed": 0}  # running totals for the session averages
+CUSTOM = Settings([("text", "Text to type", "text", 0, 0)], {"text": ""})  # typing custom: set above its questions
+custom_history = {}      # target -> [(seconds, errors), ...] for this session
 
 
 def edit_distance(a, b):
@@ -162,12 +164,8 @@ def mistakes(target, typed, limit=3):
     return out
 
 
-def typing_question():
-    texts = random.choices([texts for texts, _ in KINDS], weights=[w for _, w in KINDS])[0]
-    target = random.choice(texts)
-    is_code = any(texts is code for code in CODE_TEXTS)
-    is_cpp = any(texts is code for code in CPP_TEXTS)
-    shown = code_block(target, "cpp" if is_cpp else "python") if is_code else target
+def typing_test(target, shown, is_code, extra=None):
+    """A timed copy-this question. extra(errors, seconds) -> more feedback lines (custom mode)."""
     prompt = f"Type this exactly:\n\n{shown}\n\n= ?: "
 
     def grade(response, seconds=None):
@@ -186,6 +184,8 @@ def typing_question():
         session["errors"] += errors
         if errors:
             lines.append("Differences: " + ", ".join(mistakes(target, typed)))
+        if extra:
+            lines += extra(errors, seconds)
         avg_acc = 100 * (session["chars"] - session["errors"]) / session["chars"]
         avg = f"Session: {avg_acc:.0f}% accuracy"
         if session["seconds"]:
@@ -195,6 +195,60 @@ def typing_question():
 
     question = Question(prompt, grade, timed=True)
     question.code_input = is_code  # type code in the code font
+    question.finish_at = len(target)  # the app scores it as soon as this many characters are typed
+    return question
+
+
+def from_kinds(kinds):
+    texts = random.choices([texts for texts, _ in kinds], weights=[w for _, w in kinds])[0]
+    target = random.choice(texts)
+    is_code = any(texts is code for code, _ in CODE_KINDS)
+    lang = "cpp" if any(texts is code for code in CPP_TEXTS) else "python"
+    return typing_test(target, code_block(target, lang) if is_code else target, is_code)
+
+
+def typing_words_question():
+    """Sentences and pangrams."""
+    return from_kinds(WORD_KINDS)
+
+
+def typing_code_question():
+    """Lines of Python and C++, including symbol-heavy ones."""
+    return from_kinds(CODE_KINDS)
+
+
+def typing_question():
+    """Both kinds (the terminal version)."""
+    return from_kinds(WORD_KINDS + CODE_KINDS)
+
+
+def typing_custom_question():
+    """The same target every time, typed into the box above the question, with your times for it."""
+    target = CUSTOM.values["text"]
+    if not target:
+        question = Question("Type the text you want to practice in the box above (for example {}{}{}{}), then "
+                            "press Apply.", lambda response, seconds=None: (RETRY, "Set the text to type above first."),
+                            timed=True)
+        question.settings = CUSTOM
+        return question
+
+    def extra(errors, seconds):
+        if not seconds or seconds <= 0:
+            return []
+        runs = custom_history.setdefault(target, [])
+        runs.append((seconds, errors))
+        clean = [t for t, e in runs if e == 0]
+        lines = [f"Time {seconds:.2f} s"]
+        summary = f"This text: attempt {len(runs)}, average {sum(t for t, _ in runs) / len(runs):.2f} s"
+        if clean:
+            best = min(clean)
+            summary += f", best clean run {best:.2f} s" + (" (new best!)" if errors == 0 and seconds == best
+                                                           and len(clean) > 1 else "")
+        lines.append(summary)
+        return lines
+
+    question = typing_test(target, code_block(target, "text"), True, extra)
+    question.settings = CUSTOM  # the app shows the text box above the question
     return question
 
 

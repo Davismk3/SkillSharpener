@@ -46,21 +46,37 @@ let firstKeyAt = null; // typing mode: speed is timed from the first keystroke
 
 function label(name) { return name === name.toLowerCase() ? name[0].toUpperCase() + name.slice(1) : name; }
 
+const CUSTOM = "typing custom"; // practices one text you choose, so All leaves it out
+
 function buildMenu(info) {
   modes = info.modes;
-  const saved = store.get("modes", info.defaults);
+  const renamed = { "math games": "24" }; // modes saved under their old names
+  const saved = store.get("modes", info.defaults).map((name) => renamed[name] || name);
+  const settings = store.get("settings", {});
+  for (const [old, name] of Object.entries(renamed))
+    if (old in settings) { settings[name] = settings[old]; delete settings[old]; store.set("settings", settings); }
   const list = $("modeList");
   list.textContent = "";
-  for (const name of modes) {
-    const row = document.createElement("label");
-    row.className = "mode";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.value = name;
-    box.checked = saved.includes(name);
-    box.addEventListener("change", () => store.set("modes", selectedModes()));
-    row.append(box, document.createTextNode(label(name)));
-    list.append(row);
+  const categories = info.categories || { modes };
+  for (const [category, names] of Object.entries(categories)) {
+    const group = document.createElement("div");
+    group.className = "category";
+    const heading = document.createElement("div");
+    heading.className = "category-name";
+    heading.textContent = label(category);
+    group.append(heading);
+    for (const name of names) {
+      const row = document.createElement("label");
+      row.className = "mode";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = name;
+      box.checked = saved.includes(name);
+      box.addEventListener("change", () => store.set("modes", selectedModes()));
+      row.append(box, document.createTextNode(label(name)));
+      group.append(row);
+    }
+    list.append(group);
   }
 }
 
@@ -69,7 +85,7 @@ function selectedModes() {
 }
 
 function setAll(value) {
-  document.querySelectorAll("#modeList input").forEach((b) => { b.checked = value; });
+  document.querySelectorAll("#modeList input[type=checkbox]").forEach((b) => { b.checked = value && b.value !== CUSTOM; });
   store.set("modes", selectedModes());
 }
 
@@ -112,13 +128,18 @@ async function nextQuestion() {
   $("submitBtn").disabled = $("hintBtn").disabled = true;
   $("answer").value = $("codeAnswer").value = "";
   try {
-    question = await call("next", selectedModes());
+    question = await call("next", { modes: selectedModes(), settings: store.get("settings", {}) });
   } catch (err) {
     $("question").textContent = "Couldn't make a question: " + err.message;
     busy = false;
     return;
   }
+  showQuestion();
+}
+
+function showQuestion() {
   $("modeLabel").textContent = question.mode;
+  showSettings();
   if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
   else if ((question.mode === "Python" || question.mode === "PyTorch") && runLang !== "python") setRunLang("python");
   setQuestionText(question);
@@ -129,9 +150,89 @@ async function nextQuestion() {
   useField(question.multiline, CODE_MODES.includes(question.mode));
   answer.classList.toggle("codefont", !!question.code_input); // type code in the code font
   $("keys").hidden = !!question.timed; // typing practice: just the keyboard
+  if (question.timed) { // typing: no Submit button; it's scored when you reach the end of the text
+    $("submitBtn").hidden = true;
+    $("submitTip").textContent = question.finish_at ? "Scored when you reach the end · Enter for the next one" : "";
+  } else $("submitBtn").hidden = false;
   busy = false;
-  startTimer();
-  if (!matchMedia("(pointer: coarse)").matches || wasTyping) answer.focus();
+  if (question.timed) { // typing: the clock starts with your first character
+    clearInterval(timerId);
+    timerId = null;
+    $("timer").textContent = formatTime(0);
+    $("timer").classList.remove("stopped");
+  } else startTimer();
+  const empty = question.settings && Object.values(question.settings.values).some((v) => v === "");
+  if (empty) $("settings").querySelector("input").focus(); // nothing to practice yet: fill in the box first
+  else if (!matchMedia("(pointer: coarse)").matches || wasTyping) answer.focus();
+}
+
+// ---------- a mode's own settings (typing custom's text, 24's target), shown with its questions ----------
+
+let settingsFor = null; // the mode whose settings the bar shows
+
+function showSettings() {
+  const bar = $("settings");
+  const settings = question.settings;
+  if (!settings) { bar.hidden = true; settingsFor = null; return; }
+  bar.hidden = false;
+  if (settingsFor === question.mode) return; // keep what's typed in the boxes
+  settingsFor = question.mode;
+  bar.textContent = "";
+  for (const field of settings.fields) {
+    const wrap = document.createElement("label");
+    wrap.className = "setting " + field.kind;
+    wrap.append(field.label);
+    const box = document.createElement("input");
+    box.dataset.key = field.key;
+    box.value = settings.values[field.key];
+    box.autocomplete = "off";
+    box.autocapitalize = "off";
+    box.spellcheck = false;
+    if (field.kind === "int") { box.inputMode = "numeric"; box.size = 4; }
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applySettings(); } });
+    wrap.append(box);
+    bar.append(wrap);
+  }
+  const apply = document.createElement("button");
+  apply.type = "button";
+  apply.textContent = "Apply";
+  apply.addEventListener("click", applySettings);
+  bar.append(apply);
+}
+
+async function applySettings() {
+  if (busy) return;
+  const values = {};
+  for (const box of $("settings").querySelectorAll("input")) values[box.dataset.key] = box.value;
+  busy = true;
+  let result;
+  try {
+    result = await call("settings", { mode: question.mode, values });
+  } catch (err) {
+    result = { error: err.message };
+  }
+  busy = false;
+  if (result.error) {
+    $("feedback").textContent = result.error;
+    $("feedback").className = "out retry";
+    return;
+  }
+  const saved = store.get("settings", {}); // remembered for next time
+  saved[question.mode] = values;
+  store.set("settings", saved);
+  stopTimer();
+  answered = false;
+  missed = false;
+  firstKeyAt = null;
+  $("skipBtn").textContent = "Skip";
+  $("submitBtn").textContent = "Submit";
+  $("feedback").textContent = "";
+  $("feedback").className = "out";
+  $("hint").textContent = "";
+  $("reveal").textContent = "";
+  $("answer").value = $("codeAnswer").value = "";
+  question = result;
+  showQuestion();
 }
 
 // Code tokens from rich.py: [[type, text], ...] -> colored spans (VS Code Dark+)
@@ -190,6 +291,13 @@ function renderRich(box, blocks) {
       box.append(panel);
       continue;
     }
+    if (block[0] === "matrix") { // matrix rows in the LaTeX typewriter font, so the columns line up
+      const panel = document.createElement("div");
+      panel.className = "math display matrix";
+      panel.textContent = block[1].join("\n");
+      box.append(panel);
+      continue;
+    }
     let plain = null; // consecutive prose lines share one block so they wrap like text
     for (const [isChoice, runs, aligned] of block[1]) {
       const line = document.createElement(isChoice ? "div" : "span");
@@ -197,6 +305,7 @@ function renderRich(box, blocks) {
       if (aligned) line.classList.add("aligned");
       for (const [kind, content] of runs) {
         if (kind === "plain") line.append(content);
+        else if (kind === "math") line.append(mathBox(...content));
         else {
           const code = document.createElement("code");
           code.className = "icode";
@@ -213,6 +322,25 @@ function renderRich(box, blocks) {
   }
 }
 
+// Typeset math from rich.py: [text, italic, level] pieces in the LaTeX font, in a box. An equation that
+// stands alone (display) gets a roomier box than a variable inside a sentence.
+function mathBox(display, pieces) {
+  const box = document.createElement("span");
+  box.className = display ? "math display" : "math";
+  let under = null; // what's under a square root's bar
+  for (const [text, italic, level, mark] of pieces) {
+    const piece = document.createElement(italic ? "i" : "span");
+    piece.textContent = text;
+    if (level) piece.className = level < 0 ? "sub" : level > 1 ? "sup2" : "sup";
+    if (mark?.startsWith("root")) piece.className += " " + mark; // "root" or "root tall"
+    if (mark?.startsWith("bar")) {
+      if (!under) { under = document.createElement("span"); under.className = mark.replace("bar", "under"); box.append(under); }
+      under.append(piece);
+    } else { under = null; box.append(piece); }
+  }
+  return box;
+}
+
 // A line of math that would wrap at the big pixel size but fits on one line at the small size
 // (e.g. a long f(x, y, z) or a matrix row) switches the question to the small size.
 function fitQuestion() {
@@ -226,7 +354,8 @@ function fitQuestion() {
   };
   const lines = question.rich.filter((b) => b[0] === "text").flatMap((b) => b[1]) // prose lines only (code is
     .filter(([isChoice]) => !isChoice)
-    .map(([, runs, aligned]) => [runs.map(([k, c]) => k === "plain" ? c : c.map((t) => t[1]).join("")).join(""), !!aligned]);
+    .map(([, runs, aligned]) => [runs.map(([k, c]) => k === "plain" ? c : k === "math" ? c[1].map((p) => p[0]).join("")
+      : c.map((t) => t[1]).join("")).join(""), !!aligned]);
   const narrow = matchMedia("(max-width: 760px)").matches;
   const shrink = (narrow && CODE_MODES.includes(question.mode)) // code reads better unwrapped on a phone
     || lines.some((line) => width(line, "24px") > box.clientWidth && width(line, "16px") <= box.clientWidth);
@@ -437,6 +566,28 @@ $("clearScratch").addEventListener("click", () => { scratch.value = ""; store.se
 $("scratchBtn").addEventListener("click", () => { $("scratch").classList.add("open"); scratch.focus(); });
 $("closeScratch").addEventListener("click", () => { $("scratch").classList.remove("open"); scratch.blur(); });
 
+// the side panel's sections open and close from their titles, and stay as you left them
+const panes = store.get("panes", {});
+for (const pane of document.querySelectorAll("#scratch .pane")) {
+  if (pane.id in panes) pane.open = panes[pane.id];
+  pane.addEventListener("toggle", () => { panes[pane.id] = pane.open; store.set("panes", panes); });
+}
+// a button in a section's title does its own job without opening or closing the section
+for (const button of document.querySelectorAll("#scratch summary button"))
+  button.addEventListener("click", (e) => e.preventDefault());
+
+// the identities reference, written in identities.py
+function showIdentities(lines) {
+  const box = $("identities");
+  box.textContent = "";
+  for (const [kind, text] of lines) {
+    const div = document.createElement("div");
+    div.className = "id-" + kind;
+    div.textContent = text;
+    box.append(div);
+  }
+}
+
 // ---------- code runner (under the scratch paper) ----------
 
 const runCode = $("runCode");
@@ -531,18 +682,25 @@ $("skipBtn").addEventListener("click", nextQuestion);
 $("hintBtn").addEventListener("click", showHint);
 $("revealBtn").addEventListener("click", showReveal);
 $("answer").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-$("answer").addEventListener("input", () => { if (firstKeyAt === null && $("answer").value) firstKeyAt = performance.now(); });
+$("answer").addEventListener("input", () => {
+  if (!question || !question.timed || answered) return;
+  const typed = $("answer").value;
+  if (firstKeyAt === null && typed) { firstKeyAt = performance.now(); startTimer(); } // typing: the clock starts now
+  if (question.finish_at && typed.length >= question.finish_at) submit(); // reached the end: score it
+});
 $("codeAnswer").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey || e.shiftKey || answered)) { e.preventDefault(); submit(); }
   else if (e.key === "Enter") { e.preventDefault(); rememberCaret(); newLine(); }
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); rememberCaret(); insert("    "); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && answered && document.activeElement !== answer && document.activeElement !== scratch && document.activeElement !== runCode) nextQuestion();
+  if (e.key === "Enter" && answered && document.activeElement !== answer && document.activeElement !== scratch
+      && document.activeElement !== runCode && !e.target.closest("#settings")) nextQuestion();
 });
 
 call("init").then((info) => {
   buildMenu(info);
+  showIdentities(info.identities);
   $("startBtn").disabled = false;
   $("startBtn").textContent = "Start →";
   clearInterval(loadClock);

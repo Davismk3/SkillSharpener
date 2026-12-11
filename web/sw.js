@@ -1,5 +1,5 @@
 // Offline support: keeps the app, your Python files, Pyodide and sympy on the phone after the first visit.
-const VERSION = "9b05074ca906"; // rewritten by tools/build_web.py whenever anything changes
+const VERSION = "d6d7cafbf944"; // rewritten by tools/build_web.py whenever anything changes
 const APP_CACHE = "app-" + VERSION;
 const CDN_CACHE = "pyodide-v0.27.7";
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
@@ -7,6 +7,7 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 const APP_FILES = [
   "./", "index.html", "app.js", "worker.js", "manifest.webmanifest",
   "fonts/VoxelVerse.ttf", "fonts/VoxelVerseMono.ttf",
+  "fonts/latinmodern-math.otf", "fonts/lmroman10-italic.otf", "fonts/lmmono10-regular.otf", // the math (LaTeX) font
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "py/files.json", "lib/sympy-bundle.zip",
 ];

@@ -20,6 +20,8 @@ PARSE_NAMES = {
     "x": x, "y": y, "z": z, "t": t, "s": s, "C": C, "e": sp.E,
     "ln": sp.log, "log": sp.log, "exp": sp.exp,
     "sin": sp.sin, "cos": sp.cos, "tan": sp.tan, "sqrt": sp.sqrt,
+    "sec": sp.sec, "csc": sp.csc, "cot": sp.cot,
+    "arctan": sp.atan, "atan": sp.atan, "arcsin": sp.asin, "asin": sp.asin, "arccos": sp.acos, "acos": sp.acos,
 }
 
 
@@ -111,6 +113,7 @@ def fmt(value, expand=True):
         value = sp.expand(value)  # show 30xyz - 12xz, not 6xz·(5y - 2)
     s = sp.sstr(value)
     s = s.replace("**", "^").replace("exp(", "e^(").replace("log(", "ln(").replace("e^(x)", "e^x")
+    s = re.sub(r"\ba(sin|cos|tan)\(", r"arc\1(", s)  # asin -> arcsin
     s = re.sub(r"(?<![\^\d])(\d+)\*(?=[a-zA-Z(])", r"\1", s)  # 3*x -> 3x (but not x^3*sin)
     s = re.sub(r"(?<=[a-z])\*(?=[xyzst](?![a-wA-Z(]))", "", s)     # x*y -> xy, s*t -> st
     s = re.sub(r"(?<=\^\d)\*(?=[xyzst](?![a-wA-Z(]))", "", s)        # x^2*y -> x^2y
@@ -141,10 +144,13 @@ def parse_answer(text, extra_names=None):
     text = text.replace("·", "*").replace("²", "^2").replace("³", "^3")
     if not text:
         raise ValueError("empty")
+    # ln|x - 1| -> ln((x - 1)): the absolute value doesn't change the derivative
+    text = re.sub(r"\|([^|]*)\|", r"((\1))", text)
+    text = re.sub(r"\b(sin|cos|tan)\^-1\(", r"arc\1(", text)  # tan^-1(x) -> arctan(x)
     # "sin^2(x)" -> "sin(x)^2"
-    text = re.sub(r"(sin|cos|tan)\^(\d+)\(([^()]*)\)", r"\1(\3)^\2", text)
+    text = re.sub(r"(sin|cos|tan|sec|csc|cot)\^(\d+)\(([^()]*)\)", r"\1(\3)^\2", text)
     # make "xsin(x)" / "2xln(x)" read as x·sin(x) instead of an unknown name "xsin"
-    text = re.sub(r"(?<=[\w)])(?=(sin|cos|tan|ln|log|exp|sqrt)\()", "*", text)
+    text = re.sub(r"(?<=[\w)])(?<!arc)(?=(sin|cos|tan|sec|csc|cot|ln|log|exp|sqrt|arctan|arcsin|arccos)\()", "*", text)
     # make "x^2y" mean x^2·y rather than x^(2y)
     text = re.sub(r"\^(\d+)(?=[a-zA-Z(])", r"^\1*", text)
     expr = parse_expr(text, local_dict={**PARSE_NAMES, **(extra_names or {})}, transformations=TRANSFORMS)
@@ -332,6 +338,131 @@ def u_substitution():
     return integral_question(antiderivative, "u-substitution", hint)
 
 
+def linear_disp(root):
+    """x - a as text: x - 1, x + 2, x."""
+    return "x" if root == 0 else (f"x - {root}" if root > 0 else f"x + {-root}")
+
+
+def ln_disp(coef, inside):
+    """2ln|x - 1|, -ln|x + 2|, ..."""
+    lead = "" if coef == 1 else ("-" if coef == -1 else f"{coef}")
+    return f"{lead}ln|{inside}|"
+
+
+def signed_join(parts):
+    """['2ln|x|', '-3ln|x + 1|'] -> '2ln|x| - 3ln|x + 1|'."""
+    text = parts[0]
+    for part in parts[1:]:
+        text += f" - {part[1:]}" if part.startswith("-") else f" + {part}"
+    return text
+
+
+def partial_fractions():
+    """A rational function to split into simpler fractions. The denominator is shown factored or multiplied out."""
+    kind = random.choice(["two", "two", "three", "repeated", "quadratic", "improper"])
+    roots = random.sample([r for r in range(-4, 5)], 3)
+    coefs = [nonzero(-4, 4) for _ in range(3)]
+    if kind in ("two", "improper"):
+        (a, b), (A, B) = roots[:2], coefs[:2]
+        integrand = A / (x - a) + B / (x - b)
+        pieces = [ln_disp(A, linear_disp(a)), ln_disp(B, linear_disp(b))]
+        factors = [linear_disp(a), linear_disp(b)]
+        setup = f"A/({linear_disp(a)}) + B/({linear_disp(b)})"
+    elif kind == "three":
+        integrand = sum(c / (x - r) for c, r in zip(coefs, roots))
+        pieces = [ln_disp(c, linear_disp(r)) for c, r in zip(coefs, roots)]
+        factors = [linear_disp(r) for r in roots]
+        setup = " + ".join(f"{name}/({linear_disp(r)})" for name, r in zip("ABC", roots))
+    elif kind == "repeated":
+        (a,), (A, B) = roots[:1], coefs[:2]
+        integrand = A / (x - a) + B / (x - a)**2
+        pieces = [ln_disp(A, linear_disp(a)), f"{-B}/" + (f"({linear_disp(a)})" if a else "x")]
+        factors = [linear_disp(a), linear_disp(a)]
+        setup = f"A/({linear_disp(a)}) + B/({linear_disp(a)})^2"
+    else:  # quadratic: A/(x - a) + (Bx + C)/(x^2 + 1)
+        a, A = roots[0], coefs[0]
+        B, Cq = 2 * nonzero(-2, 2), nonzero(-3, 3)
+        integrand = A / (x - a) + (B * x + Cq) / (x**2 + 1)
+        pieces = [ln_disp(A, linear_disp(a)), ln_disp(B // 2, "x^2 + 1").replace("|x^2 + 1|", "(x^2 + 1)"),
+                  f"{Cq}arctan(x)" if Cq not in (1, -1) else ("arctan(x)" if Cq == 1 else "-arctan(x)")]
+        factors = [linear_disp(a), "x^2 + 1"]
+        setup = f"A/({linear_disp(a)}) + (Bx + C)/(x^2 + 1)"
+    if kind == "improper":  # numerator degree >= denominator: divide first
+        k = nonzero(-3, 3)
+        integrand += k
+        pieces.insert(0, f"{k}x" if k not in (1, -1) else ("x" if k == 1 else "-x"))
+    numerator, denominator = sp.fraction(sp.together(integrand))
+    numerator, denominator = sp.expand(numerator), sp.expand(denominator)
+    lead = sp.Poly(denominator, x).LC()  # keep the denominator monic
+    numerator, denominator = sp.expand(numerator / lead), sp.expand(denominator / lead)
+
+    factored = random.random() < 0.5
+    if factored:
+        counts = {f: factors.count(f) for f in factors}
+        counts = dict(sorted(counts.items(), key=lambda item: item[0] != "x"))  # x first: x(x + 1)
+        parts = [(f if f == "x" else f"({f})") + (f"^{n}" if n > 1 else "") for f, n in counts.items()]
+        den_disp = "".join(parts)
+        den_disp = den_disp if re.fullmatch(r"x(\^\d)?", den_disp) else f"({den_disp})"  # x^2 alone needs none
+    else:
+        den_disp = f"({fmt(denominator)})"
+    num_disp = fmt(numerator)
+    num_disp = num_disp if re.fullmatch(r"-?[\w^]+", num_disp) else f"({num_disp})"
+    answer = signed_join(pieces)
+    hint = (("" if factored else "Factor the denominator first. ")
+            + ("The numerator's degree isn't lower than the denominator's, so divide first (long division). "
+               if kind == "improper" else "")
+            + f"Partial fractions: write it as {setup}, find the constants (cover-up: plug in each root), "
+            "then integrate each piece: ∫ A/(x - a) dx = A ln|x - a|"
+            + (", ∫ 2x/(x^2 + 1) dx = ln(x^2 + 1), ∫ 1/(x^2 + 1) dx = arctan(x)." if kind == "quadratic" else
+               (", ∫ B/(x - a)^2 dx = -B/(x - a)." if kind == "repeated" else ".")))
+    return (f"∫ {num_disp}/{den_disp} dx = ?: ", integrand,
+            {"technique": "partial fractions", "shown": answer}, hint)
+
+
+def trig_integral():
+    """Powers and products of trig functions, and the inverse-trig integrals."""
+    k = random.randint(2, 4)
+    a2 = random.choice([4, 9, 16])
+    a = int(a2 ** 0.5)
+    options = [
+        # (integrand, antiderivative, hint)
+        (4 * sp.sin(x)**2, 2 * x - sp.sin(2 * x),
+         "Half-angle identity: sin²(x) = (1 - cos(2x))/2."),
+        (4 * sp.cos(x)**2, 2 * x + sp.sin(2 * x),
+         "Half-angle identity: cos²(x) = (1 + cos(2x))/2."),
+        (3 * sp.sin(x)**3, -3 * sp.cos(x) + sp.cos(x)**3,
+         "Odd power of sin: keep one sin(x), turn sin²(x) into 1 - cos²(x), then let u = cos(x)."),
+        (3 * sp.cos(x)**3, 3 * sp.sin(x) - sp.sin(x)**3,
+         "Odd power of cos: keep one cos(x), turn cos²(x) into 1 - sin²(x), then let u = sin(x)."),
+        (8 * sp.sin(x)**2 * sp.cos(x)**2, x - sp.sin(4 * x) / 4,
+         "sin(x)cos(x) = sin(2x)/2, so sin²(x)cos²(x) = sin²(2x)/4; then use the half-angle identity."),
+        (sp.tan(x)**2, sp.tan(x) - x,
+         "Pythagorean identity: tan²(x) = sec²(x) - 1, and ∫ sec²(x) dx = tan(x)."),
+        (k * sp.sec(x)**2, k * sp.tan(x), "d/dx tan(x) = sec²(x)."),
+        (k * sp.sec(x) * sp.tan(x), k * sp.sec(x), "d/dx sec(x) = sec(x)tan(x)."),
+        (sp.tan(x), -sp.log(sp.cos(x)),
+         "tan(x) = sin(x)/cos(x); let u = cos(x), so the answer is -ln|cos(x)| (= ln|sec(x)|)."),
+        (2 * sp.sin(k * x) * sp.cos(x), -sp.cos((k + 1) * x) / (k + 1) - sp.cos((k - 1) * x) / (k - 1),
+         "Product-to-sum: 2sin(A)cos(B) = sin(A + B) + sin(A - B)."),
+        (2 * sp.cos(k * x) * sp.cos(x), sp.sin((k + 1) * x) / (k + 1) + sp.sin((k - 1) * x) / (k - 1),
+         "Product-to-sum: 2cos(A)cos(B) = cos(A + B) + cos(A - B)."),
+        (8 * sp.sin(x)**4, 3 * x - 2 * sp.sin(2 * x) + sp.sin(4 * x) / 4,
+         "Use the half-angle identity twice: sin⁴(x) = ((1 - cos(2x))/2)², and cos²(2x) = (1 + cos(4x))/2."),
+        (a / (a2 + x**2), sp.atan(x / a),
+         f"∫ 1/(a² + x²) dx = (1/a) arctan(x/a), here with a = {a}. (Or substitute x = {a}tan(θ).)"),
+        (1 / sp.sqrt(a2 - x**2), sp.asin(x / a),
+         f"∫ 1/√(a² - x²) dx = arcsin(x/a), here with a = {a}. (Or substitute x = {a}sin(θ).)"),
+    ]
+    integrand, antiderivative, hint = random.choice(options)
+    disp = fmt(integrand, expand=False)
+    if integrand == 1 / sp.sqrt(a2 - x**2):
+        disp = f"1/sqrt({a2} - x^2)"
+    elif integrand == a / (a2 + x**2):
+        disp = f"{a}/(x^2 + {a2})"
+    return (f"∫ {disp} dx = ?: ", integrand,
+            {"technique": "trig integral", "antiderivative": antiderivative}, hint)
+
+
 def multivariable_chain_rule():
     """z = f(x, y) with x, y depending on t (or on s and t). Answers may be left in x and y."""
     f, f_disp = multi_polynomial((x, y), 2, max_power=2, max_coef=4)
@@ -403,43 +534,6 @@ def random_vector(variables, size=3):
     return [c[0] for c in comps], vector_disp([c[1] for c in comps])
 
 
-def dot_product():
-    # Keep the parallel/perpendicular concept drills frequent within dot-product practice.
-    if random.random() < 0.7:
-        return dot_product_basics()
-    variables = random.choice([(x,), (x, y), (x, y, z)])
-    u, u_disp = random_vector(variables)
-    v, v_disp = random_vector(variables)
-    answer = sp.expand(sum(a * b for a, b in zip(u, v)))
-    return (f"u = {u_disp}\nv = {v_disp}\nu · v = ?: ", answer, "derivative",
-            "u · v = u1·v1 + u2·v2 + u3·v3: multiply matching components and add them up.")
-
-
-def dot_product_basics():
-    """Practice the dot product of perpendicular and parallel unit vectors."""
-    axes = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
-    if random.choice([True, False]):
-        u = v = random.choice(axes)
-    else:
-        u, v = random.sample(axes, 2)
-    answer = sp.Integer(sum(a * b for a, b in zip(u, v)))  # sympy number, so fmt() can display it
-    return (f"u = {vector_disp(map(str, u))}\nv = {vector_disp(map(str, v))}\nu · v = ?: ", answer, "derivative",
-            "For unit vectors, parallel vectors have dot product 1; perpendicular vectors have dot product 0.")
-
-
-def cross_product_basics():
-    """Practice cross products of the standard 3D unit vectors."""
-    axes = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
-    u = list(random.choice(axes))
-    if random.random() < 0.25:
-        v = u.copy()  # parallel vectors have zero cross product
-    else:
-        v = list(random.choice([axis for axis in axes if axis != tuple(u)]))
-    answer = list(sp.Matrix(u).cross(sp.Matrix(v)))
-    return (f"u = {vector_disp(map(str, u))}\nv = {vector_disp(map(str, v))}\nu × v = ?: ", answer, "derivative",
-            "The cross product is perpendicular to both vectors; reversing the order reverses its direction. Parallel vectors have cross product [0, 0, 0].")
-
-
 def scalar_field():
     variables = random.choice([(x, y), (x, y, z)])
     expr, disp = multi_polynomial(variables, random.randint(2, 3))
@@ -475,9 +569,9 @@ def jacobian():
 # ---------- mode entry point ----------
 
 DERIVATIVE_TYPES = [basic_derivative, product_rule, chain_rule]
-INTEGRATION_TYPES = [integration, integration_by_parts, u_substitution]
-VECTOR_CALCULUS_TYPES = [partial_derivative, multivariable_chain_rule, dot_product,
-                         cross_product_basics, gradient, laplacian, jacobian]  # jacobian is just the 'gradient' of a vector
+INTEGRATION_TYPES = [integration, integration_by_parts, u_substitution, partial_fractions, partial_fractions,
+                     trig_integral, trig_integral]  # the harder kinds come up most
+VECTOR_CALCULUS_TYPES = [partial_derivative, multivariable_chain_rule, gradient, laplacian, jacobian]  # jacobian is just the 'gradient' of a vector
 
 
 def make_question(question_type):
@@ -487,7 +581,8 @@ def make_question(question_type):
     if kind == "integral":
         answer_text = f"{fmt(sp.integrate(target, x))} + C"
     elif isinstance(kind, dict) and "technique" in kind:  # by parts / u-sub: answer is known
-        answer_text = f"{kind['technique']}: {fmt(kind['antiderivative'], expand=False)} + C"
+        shown = kind.get("shown") or fmt(kind["antiderivative"], expand=False)
+        answer_text = f"{kind['technique']}: {shown} + C"
     elif isinstance(kind, dict):  # multivariable chain rule: show the chain-rule form too
         answer_text = f"{kind['chain_form']}\n  = {fmt(target)}"
     else:
@@ -522,6 +617,9 @@ def calculus_integration_question():
 
 
 def vector_calculus_question():
+    if random.random() < 0.3:  # are these two expressions equal? (the Identities section helps)
+        from identities import identity_question
+        return identity_question()
     return make_question(random.choice(VECTOR_CALCULUS_TYPES))
 
 

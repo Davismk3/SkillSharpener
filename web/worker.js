@@ -44,6 +44,7 @@ onmessage = async ({ data }) => {
         // questions graded by running torch code need NumPy (for the stand-in torch); fetch it while the user types
         if (result.needs_torch) py.loadPackage("numpy", { messageCallback: () => {} });
       }
+      else if (type === "settings") result = JSON.parse(api.apply_settings(JSON.stringify(arg)));
       else if (type === "grade") {
         if (arg.needsTorch) await py.loadPackage("numpy", { messageCallback: () => {} }); // instant once loaded
         result = JSON.parse(api.grade(arg.response, arg.seconds ?? null));

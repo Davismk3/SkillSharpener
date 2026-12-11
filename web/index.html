@@ -16,6 +16,10 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <style>
   @font-face { font-family: "VoxelVerse"; src: url("fonts/VoxelVerse.ttf") format("truetype"); font-display: block; }
+  /* math: Latin Modern, the LaTeX fonts (upright and symbols, italic variables, typewriter for matrices) */
+  @font-face { font-family: "LM Math"; src: url("fonts/latinmodern-math.otf") format("opentype"); font-display: swap; }
+  @font-face { font-family: "LM Italic"; src: url("fonts/lmroman10-italic.otf") format("opentype"); font-display: swap; }
+  @font-face { font-family: "LM Mono"; src: url("fonts/lmmono10-regular.otf") format("opentype"); font-display: swap; }
   @font-face { font-family: "VoxelVerse Mono"; src: url("fonts/VoxelVerseMono.ttf") format("truetype"); font-display: block; }
 
   :root {
@@ -61,7 +65,19 @@
   .muted { color: var(--muted); }
 
   /* mode menu */
-  .modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; margin: 14px 0; }
+  /* math on the left, the shorter categories stacked beside it; one column on narrow screens */
+  .modes { display: grid; grid-template-columns: repeat(3, max-content); gap: 18px 40px; margin: 14px 0; align-items: start; }
+  @media (max-width: 760px) { .modes { grid-template-columns: 1fr 1fr; gap: 16px 20px; } }
+  .category-name { color: var(--muted); margin-bottom: 2px; }
+  /* a mode's settings, above its questions */
+  .settings { margin-top: 10px; gap: 8px 14px; }
+  .setting { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .setting.text { flex: 1 1 0; min-width: 0; }
+  .setting input { padding: 6px 10px; font: 16px/24px var(--mono); background: var(--field); color: var(--text);
+                   border: 2px solid var(--field); border-radius: 6px; min-width: 0; }
+  .setting.text input { flex: 1; }
+  .setting.int input { width: 4.5em; }
+  .setting input:focus { outline: none; border-color: var(--accent); }
   .mode { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; user-select: none; }
   .mode input { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; flex: none;
                 border-radius: 4px; background: var(--field); border: 2px solid var(--border); display: grid; place-content: center; }
@@ -85,6 +101,30 @@
   .question.small { font-size: 16px; line-height: 24px; }
   .aligned { font-family: var(--mono); } /* matrix rows: columns must line up */
   .question .choice { font-size: 0.5em; line-height: 1.5; } /* multiple-choice options: half the question size */
+
+  /* math: the LaTeX font in a box, like inline code */
+  .math {
+    font: 1.1em/1 "LM Math", "Latin Modern Math", serif; color: #ececec; background: var(--code-bg);
+    border: 1px solid #303136; border-radius: 5px; padding: 0.1em 0.3em 0.05em; white-space: nowrap;
+    -webkit-font-smoothing: auto; user-select: text; -webkit-user-select: text;
+  }
+  .math i { font-family: "LM Italic", "Latin Modern Roman", serif; font-style: normal; padding-right: 0.04em; }
+  .math .sup { font-size: 0.7em; vertical-align: 0.6em; }
+  .math .sup2 { font-size: 0.5em; vertical-align: 1.5em; }
+  .math .sub { font-size: 0.7em; vertical-align: -0.3em; }
+  /* square roots like LaTeX's: Latin Modern's √ hangs below the line until raised to meet the bar */
+  .math .root { vertical-align: 0.71em; margin-right: -0.02em; }
+  .math .under { position: relative; font-family: "LM Math", "Latin Modern Math", serif; }
+  .math .under::before { content: ""; position: absolute; left: 0; right: 0; top: 0.056em; height: 0.04em;
+                         background: currentColor; }
+  .math .root.tall { vertical-align: 0.95em; }      /* a superscript under the bar: everything sits higher */
+  .math .under.tall::before { top: -0.18em; }
+  .math.display {
+    display: inline-block; white-space: normal; max-width: 100%; padding: 0.3em 0.55em 0.25em; margin: 0.15em 0;
+    border-radius: 8px; line-height: 1.35; vertical-align: middle;
+  }
+  .math.matrix { display: block; width: max-content; white-space: pre; font-family: "LM Mono", monospace; margin: 4px 0 8px; }
+  .question .choice .math { font-size: 1em; }
 
   /* code: VS Code font and Dark+ colors in a dark panel */
   .codeblock {
@@ -129,30 +169,44 @@
   .out .codeblock { margin: 8px 0; }
   .correct { color: var(--good); } .incorrect { color: var(--bad); } .retry { color: var(--warn); } .done { color: var(--hint); }
 
-  /* scratch paper */
-  .scratch { display: flex; flex-direction: column; min-height: 420px; padding: 16px; }
+  /* the side panel: scrolls on its own, beside the question */
+  .scratch { padding: 16px; position: sticky; top: 16px; align-self: start; max-height: calc(100dvh - 100px);
+             overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--field) transparent; }
+  .pane + .pane { margin-top: 14px; }
+  .pane > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; list-style: none;
+                    user-select: none; font-weight: bold; }
+  .pane > summary::-webkit-details-marker { display: none; }
+  .pane > summary::before { content: "▸"; color: var(--muted); width: 1em; }
+  .pane[open] > summary::before { content: "▾"; }
+  .pane-title { margin-right: auto; }
+  .pane[open] > summary { margin-bottom: 10px; }
   .shead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-  .shead b { margin-right: auto; }
   #scratchText {
-    flex: 1; width: 100%; resize: none; font: 16px/24px var(--ui); color: var(--text); background: var(--field);
-    border: 2px solid var(--field); border-radius: 6px; padding: 10px 12px; outline: none;
+    display: block; width: 100%; height: 220px; resize: vertical; font: 16px/24px var(--ui); color: var(--text);
+    background: var(--field); border: 2px solid var(--field); border-radius: 6px; padding: 10px 12px; outline: none;
   }
   #scratchText:focus { border-color: var(--accent); }
-  /* code runner, under the scratch paper */
-  .scratch { min-height: 760px; }
-  #scratchText { min-height: 160px; }
-  .runhead { margin-top: 14px; }
+  .runhead { justify-content: flex-end; }
+  .runhead .langs { margin-right: auto; }
+  /* identities */
+  .identities { background: var(--code-bg); border-radius: 6px; padding: 10px 14px 14px; font: 14px/22px var(--code);
+                color: #d4d4d4; -webkit-font-smoothing: auto; }
+  .identities .id-title { font: 16px/24px var(--ui); color: var(--accent); margin: 12px 0 2px; }
+  .identities .id-title:first-child { margin-top: 2px; }
+  .identities .id-group { color: var(--muted); margin-top: 8px; }
+  .identities .id-line { padding-left: 2.6em; text-indent: -1.4em; }
+  .identities .id-note { color: var(--muted); margin-top: 12px; }
   .langs { display: inline-flex; border-radius: 6px; overflow: hidden; }
   .langs button { border-radius: 0; padding: 6px 12px; }
   .langs button.on { background: var(--accent); }
   #runCode {
-    flex: 1.3; min-height: 160px; width: 100%; resize: none; font: 14px/21px var(--code); color: #d4d4d4;
+    display: block; height: 260px; width: 100%; resize: vertical; font: 14px/21px var(--code); color: #d4d4d4;
     background: var(--code-bg); border: 2px solid var(--code-bg); border-radius: 6px; padding: 10px 12px; outline: none;
     white-space: pre; overflow: auto; tab-size: 4; -webkit-font-smoothing: auto;
   }
   #runCode:focus { border-color: var(--accent); }
   #runOut {
-    margin: 8px 0 0; max-height: 30%; min-height: 3em; overflow: auto; font: 13px/19px var(--code); color: #d4d4d4;
+    margin: 8px 0 0; max-height: 240px; min-height: 3em; overflow: auto; font: 13px/19px var(--code); color: #d4d4d4;
     background: var(--code-bg); border-radius: 6px; padding: 8px 12px; white-space: pre-wrap; -webkit-font-smoothing: auto;
   }
   #runOut .err { color: var(--bad); }
@@ -174,18 +228,18 @@
     .tip { display: none; }
     .phone-only { display: inline-block; }
     .scratch {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: 60dvh; min-height: 0;
+      position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 10; height: 60dvh; max-height: none;
       border-radius: 14px 14px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.5);
       padding-bottom: calc(16px + env(safe-area-inset-bottom));
       transform: translateY(105%); transition: transform .2s ease; visibility: hidden;
     }
     .scratch.open { transform: none; visibility: visible; }
     .scratch { height: 88dvh; }
-    #scratchText { flex: 0.7; min-height: 70px; }
-    #runCode { min-height: 90px; }
-    #runOut { max-height: 22%; }
-    .runhead { margin-top: 10px; gap: 6px; }
-    .runhead b { display: none; }
+    .sheet-top { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+    #scratchText { height: 160px; }
+    #runCode { height: 180px; }
+    #runOut { max-height: 160px; }
+    .runhead { gap: 6px; }
     .runhead button { padding: 8px 10px; }
     .runhead #runBtn { margin-left: auto; }
     .actions button { flex: 1; }
@@ -223,6 +277,7 @@
         <button class="chip" id="insertChip" type="button" hidden></button>
         <span class="timer" id="timer"></span>
       </div>
+      <div class="settings row" id="settings" hidden></div>
       <div class="question" id="question"></div>
       <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
              enterkeyhint="go" placeholder="answer" aria-label="Answer">
@@ -241,24 +296,31 @@
       <div class="out" id="reveal"></div>
     </section>
 
+    <!-- the side panel: a scrolling column of sections that open and close from their titles -->
     <section class="card scratch" id="scratch">
-      <div class="shead">
-        <b>Scratch paper</b>
-        <button id="clearScratch" type="button">Clear</button>
-        <button id="closeScratch" class="phone-only accent" type="button">Done</button>
-      </div>
-      <textarea id="scratchText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Scratch paper"></textarea>
-      <div class="shead runhead">
-        <b>Try code</b>
-        <span class="langs" role="group" aria-label="Language">
-          <button id="langPython" type="button">Python</button><button id="langCpp" type="button">C++</button>
-        </span>
-        <button id="clearRun" type="button">Clear</button>
-        <button id="runBtn" class="accent" type="button">Run ▶</button>
-      </div>
-      <textarea id="runCode" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Code to run"
-                placeholder="a few lines to try · Ctrl/⌘+Enter runs"></textarea>
-      <pre id="runOut"><span class="note">Output shows here.</span></pre>
+      <div class="phone-only sheet-top"><button id="closeScratch" class="accent" type="button">Done</button></div>
+      <details class="pane" id="paneScratch" open>
+        <summary><span class="pane-title">Scratch paper</span>
+          <button id="clearScratch" type="button">Clear</button></summary>
+        <textarea id="scratchText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Scratch paper"></textarea>
+      </details>
+      <details class="pane" id="paneRun" open>
+        <summary><span class="pane-title">Try code</span></summary>
+        <div class="shead runhead">
+          <span class="langs" role="group" aria-label="Language">
+            <button id="langPython" type="button">Python</button><button id="langCpp" type="button">C++</button>
+          </span>
+          <button id="clearRun" type="button">Clear</button>
+          <button id="runBtn" class="accent" type="button">Run ▶</button>
+        </div>
+        <textarea id="runCode" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Code to run"
+                  placeholder="a few lines to try · Ctrl/⌘+Enter runs"></textarea>
+        <pre id="runOut"><span class="note">Output shows here.</span></pre>
+      </details>
+      <details class="pane" id="paneIdentities">
+        <summary><span class="pane-title">Identities</span></summary>
+        <div class="identities" id="identities"><span class="loading-note">Loading…</span></div>
+      </details>
     </section>
   </main>
 

@@ -5,7 +5,8 @@ import sympy as sp
 
 from question import RETRY, Question, ask_in_terminal, result
 
-from calculus import fmt, join_terms, matches, multi_monomial, nonzero, parse_answer, x, y, z
+from calculus import (fmt, join_terms, matches, multi_monomial, nonzero, parse_answer, random_vector,
+                      vector_disp, x, y, z)
 
 
 # ---------- building & displaying matrices ----------
@@ -117,10 +118,59 @@ def rank():
             "Row reduce and count the rows that aren't all zeros (the number of independent rows).")
 
 
+# ---------- dot and cross products ----------
+
+def dot_product():
+    # Keep the parallel/perpendicular concept drills frequent within dot-product practice.
+    if random.random() < 0.7:
+        return dot_product_basics()
+    variables = random.choice([(x,), (x, y), (x, y, z)])
+    u, u_disp = random_vector(variables)
+    v, v_disp = random_vector(variables)
+    answer = sp.expand(sum(a * b for a, b in zip(u, v)))
+    return (f"u = {u_disp}\nv = {v_disp}\nu · v = ?: ", answer, False,
+            "u · v = u1·v1 + u2·v2 + u3·v3: multiply matching components and add them up.")
+
+
+def dot_product_basics():
+    """Practice the dot product of perpendicular and parallel unit vectors."""
+    axes = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
+    if random.choice([True, False]):
+        u = v = random.choice(axes)
+    else:
+        u, v = random.sample(axes, 2)
+    answer = sp.Integer(sum(a * b for a, b in zip(u, v)))  # sympy number, so fmt() can display it
+    return (f"u = {vector_disp(map(str, u))}\nv = {vector_disp(map(str, v))}\nu · v = ?: ", answer, False,
+            "For unit vectors, parallel vectors have dot product 1; perpendicular vectors have dot product 0.")
+
+
+def cross_product_basics():
+    """Practice cross products of the standard 3D unit vectors."""
+    axes = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
+    u = list(random.choice(axes))
+    if random.random() < 0.25:
+        v = u.copy()  # parallel vectors have zero cross product
+    else:
+        v = list(random.choice([axis for axis in axes if axis != tuple(u)]))
+    answer = list(sp.Matrix(u).cross(sp.Matrix(v)))
+    return (f"u = {vector_disp(map(str, u))}\nv = {vector_disp(map(str, v))}\nu × v = ?: ", answer, False,
+            "The cross product is perpendicular to both vectors; reversing the order reverses its direction. Parallel vectors have cross product [0, 0, 0].")
+
+
+def cross_product():
+    """u × v for vectors of small whole numbers."""
+    u = [random.randint(-4, 4) for _ in range(3)]
+    v = [random.randint(-4, 4) for _ in range(3)]
+    answer = list(sp.Matrix(u).cross(sp.Matrix(v)))
+    return (f"u = {vector_disp(map(str, u))}\nv = {vector_disp(map(str, v))}\nu × v = ?: ", answer, False,
+            "u × v = [u2v3 - u3v2, u3v1 - u1v3, u1v2 - u2v1] (the determinant with i, j, k in the top row).")
+
+
 QUESTION_TYPES = [
     determinant, determinant,  # weighted: the one you asked for comes up most
     matrix_vector, matrix_multiply, transpose_or_trace,
     inverse, eigenvalues, solve_system, rank,
+    dot_product, cross_product, cross_product_basics,
 ]
 
 

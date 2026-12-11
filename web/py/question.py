@@ -27,6 +27,47 @@ class Question:
         return self.prompt.rstrip().removesuffix(":").rstrip()
 
 
+class Settings:
+    """Options a mode lets you change while you practice it (shown above its questions in the app).
+
+    fields: [(key, label, kind, low, high)]: kind "text" or "int" (with low..high allowed)
+    values: the current values, {key: value}
+    check:  optional function(values) -> an error message, or None if they work together
+    """
+
+    def __init__(self, fields, values, check=None):
+        self.fields = fields
+        self.values = values
+        self.check = check
+
+    def apply(self, raw):
+        """Validate {key: text} from the app and store it. Returns an error message, or None."""
+        new = dict(self.values)
+        for key, label, kind, low, high in self.fields:
+            text = str(raw.get(key, self.values[key]))
+            if kind == "int":
+                try:
+                    value = int(text.strip())
+                except ValueError:
+                    return f"{label} must be a whole number."
+                if not low <= value <= high:
+                    return f"{label} must be from {low} to {high}."
+                new[key] = value
+            else:
+                new[key] = text.strip()
+        problem = self.check(new) if self.check else None
+        if problem:
+            return problem
+        self.values.update(new)
+        return None
+
+    def describe(self):
+        """JSON-friendly form for the web app."""
+        return {"fields": [{"key": k, "label": label, "kind": kind, "low": low, "high": high}
+                           for k, label, kind, low, high in self.fields],
+                "values": dict(self.values)}
+
+
 # Write-code questions can be fixed and resubmitted after a wrong answer, so the first feedback leaves out the
 # answer (which follows one of these markers in the message); Reveal code shows it on request.
 ANSWER_MARKERS = ("\n\nCorrect code:\n", "\n\nModel answer:\n", "\n\nCorrect answer: ")

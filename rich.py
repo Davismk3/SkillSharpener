@@ -40,6 +40,8 @@ TOKEN = re.compile(r"""
 
 def highlight(line, lang="python"):
     """One line of code -> [(token type, text), ...]."""
+    if lang == "text":  # shown exactly as written, no coloring (custom typing targets)
+        return [("plain", line)] if line else []
     if lang == "cpp" and line.lstrip().startswith("#"):  # preprocessor: #include <iostream>
         m = re.match(r"(\s*#\s*\w+)(\s*)(.*)", line)
         return [("keyword", m.group(1)), ("plain", m.group(2)), ("string", m.group(3))]
@@ -111,11 +113,260 @@ def join_comments(lines, lang="python"):
     return out
 
 
-def parse(text, lang="python"):
+# ---------- math: equations and variables in the LaTeX font (Latin Modern), in a box ----------
+#
+# In math modes, parse() finds the math in each line by itself, so question code stays plain strings:
+# words are prose, and runs of variables, numbers, operators and symbols between them are math. A line that is
+# all math (apart from "= ?" or punctuation at the end) is shown as an equation box; math inside a sentence
+# becomes small boxes. Each box holds pieces [text, italic, level]: letters are italic like LaTeX variables,
+# function names (sin, ln, det) upright, and level 1/2 are superscripts, -1 subscripts.
+
+FUNCTIONS = set("sin cos tan sec csc cot ln log exp det arcsin arccos arctan sinh cosh tanh max min tr rank trace sqrt".split())
+MATH_WORDS = FUNCTIONS | {"dx", "dy", "dz", "dt", "du"}
+PROSE_SHORT = set("""a an as at be by do go if in is it no of on or so to up we ok and any are buy can die for get
+    has how ice its off one out own row set sit the two yes you all but not use per may let way PIN Sam try by my
+    why dry fly""".split())
+SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺ᵀ", "0123456789−+T"))
+MATH_SYMBOLS = set("∇∂∫√×·^_′'∑∞πωθλ±∓≤≥≠→") | set(SUPERSCRIPTS)
+MATH_TOKEN = re.compile(r"[A-Za-z]+|\d+(?:\.\d+)?|\s+|.")
+OPERATION = re.compile(r"\d°?\s*[-−+*/=<>×]\s*[-−\d(√]")
+EXPRESSION = re.compile(r"\S\s[-+=<>×/·]\s\S")  # "x^6 - 1": a whole expression, not just a variable
+BREAK = re.compile(r"[.:;](?=\s)|[A-Za-z0-9]+-[a-z]{2,}")  # sentence ends, and words like L-shaped, x-axis
+UNIT = re.compile(r"(?:(?<=\d )|(?<=in ))(?:cm|mm|km|m|ft)[²³]?(?![A-Za-z])")  # 3 cm, in m²: words, not math
+HINT = re.compile(r"\((?:as |e\.g\.|eg )(?:[^()]|\([^()]*\))*\)|[A-Za-z]+'[a-z]+")  # ...and couldn't, it's  # "(as [[a, b], [c, d]])", "(e.g. 2, -3)": answer formats
+
+
+def _word_is_math(word, before, after, neighbours_prose):
+    """Is this run of letters math (a variable, xy, sin) rather than an English word?"""
+    if word in MATH_WORDS:
+        return True
+    if before.endswith("_"):  # u_tt
+        return True
+    if word in ("st", "nd", "rd", "th") and before[-1:].isdigit():  # 1st, 2nd
+        return False
+    if len(word) == 1:
+        sentence_start = not before.strip() or before.rstrip().endswith((".", "?", "!", ":"))
+        article = (word == "a" or word in "AI" and sentence_start or word == "I" and neighbours_prose) and (re.match(r" \d", after) or (neighbours_prose and re.match(r" [A-Za-z]", after)))
+        return not article  # "A pizza", "a 3 ft by 3 ft rectangle" vs "of A", "angle A = 45°"
+    if word.lower() in PROSE_SHORT or word in PROSE_SHORT or len(word) >= 4:
+        return False
+    attached = (before[-1:] and not before[-1].isspace() and before[-1] not in ",;:") or \
+               (after[:1] and not after[0].isspace() and after[0] not in ",;:.?")
+    mixed = not (word.islower() or word.istitle())
+    return bool(attached or mixed or not set(word.lower()) & set("aeiou"))
+
+
+def _trim(segment):
+    """Strip what sits around the math but isn't part of it: spaces, punctuation, a trailing "= ?",
+    unmatched brackets."""
+    while True:
+        before = segment
+        segment = segment.strip(" \t,;:.?!")
+        if segment.endswith("="):
+            segment = segment[:-1]
+        if segment.startswith("="):
+            segment = segment[1:]
+        for open_, close in ("()", "[]"):
+            if segment.startswith(open_) and segment.count(open_) > segment.count(close):
+                segment = segment[1:]
+            if segment.endswith(close) and segment.count(close) > segment.count(open_):
+                segment = segment[:-1]
+            if segment.endswith(open_) or segment.startswith(close):  # "g (scalar fields)"
+                segment = segment.strip(open_ + close)
+        if segment == before:
+            return segment
+
+
+def _is_math(segment):
+    return bool(segment) and (any(c.isalpha() and c.isascii() for c in segment)
+                              or any(c in MATH_SYMBOLS for c in segment) or bool(OPERATION.search(segment)))
+
+
+def _split_top_level(segment):
+    """"f, g" -> ["f", "g"]: commas outside brackets separate the variables in a sentence."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(segment):
+        depth += c in "([" and 1 or c in ")]" and -1 or 0
+        if c == "," and depth == 0:
+            parts.append(segment[start:i])
+            start = i + 1
+    return [p.strip() for p in parts + [segment[start:]]]
+
+
+def math_runs(line):
+    """One line -> runs: ["plain", text] and ["math", [display, pieces]]. Lines that aren't math come back as
+    a single plain run."""
+    if not line.strip() or (line.strip().startswith("(") and line.strip().endswith(")")):
+        return [["plain", line]] if line else []  # blank, or a whole-line note like "(yes or no)"
+    hints = [(m.start(), m.end()) for pattern in (HINT, UNIT, BREAK) for m in pattern.finditer(line)]
+    hints.sort()
+    tokens = [(m.start(), m.group()) for m in MATH_TOKEN.finditer(line)]
+    words = [(i, t) for i, t in tokens if t.isalpha()]
+
+    def prose_at(k):  # (hints like "(as ...)" don't count)
+        return 0 <= k < len(words) and not any(a <= words[k][0] < b for a, b in hints) and not _word_is_math(words[k][1], line[:words[k][0]],
+                                                          line[words[k][0] + len(words[k][1]):], False)
+    prose = []  # (start, end) of the prose words
+    for k, (i, word) in enumerate(words):
+        if any(a <= i < b for a, b in hints):
+            continue
+        neighbours = prose_at(k + 1)  # an article comes before a word
+        if not _word_is_math(word, line[:i], line[i + len(word):], neighbours):
+            prose.append((i, i + len(word)))
+    cuts = sorted(prose + hints)
+    # the stretches between prose words and hints are math candidates
+    runs, pos = [], 0
+    gaps = []
+    for a, b in cuts:
+        gaps.append((pos, a))
+        pos = max(pos, b)
+    gaps.append((pos, len(line)))
+    all_math = not prose  # (an answer-format hint after it is fine)
+    found = []
+    for a, b in gaps:
+        raw = line[a:b]
+        segment = _trim(raw)
+        if _is_math(segment):
+            start = a + raw.index(segment)
+            if not all_math and segment.startswith("(") and _closing(segment, 0) == len(segment) - 1:
+                segment, start = segment[1:-1], start + 1  # "Incorrect ((2x + 1)^3)": the outer ( ) are the sentence's
+            found.append((start, start + len(segment), segment))
+    if not found:
+        return [["plain", line]]
+    display = all_math and len(found) == 1
+    pos = 0
+    for start, end, segment in found:
+        if start > pos:
+            runs.append(["plain", line[pos:start].lstrip() if pos == 0 and display else line[pos:start]])
+        parts = [segment] if display or len(segment) > 12 else _split_top_level(segment)
+        for n, part in enumerate(parts):
+            if n:
+                runs.append(["plain", ", "])
+            runs.append(["math", [display or bool(EXPRESSION.search(part)), math_pieces(part)]])
+        pos = end
+    if pos < len(line):
+        runs.append(["plain", line[pos:]])
+    return [r for r in runs if r[0] == "math" or r[1]]
+
+
+def _closing(text, i):
+    depth = 0
+    for j in range(i, len(text)):
+        depth += text[j] == "(" and 1 or text[j] == ")" and -1 or 0
+        if depth == 0:
+            return j
+    return len(text)
+
+
+def math_pieces(text):
+    """Typeset math: [[text, italic, level, mark], ...] with superscripts for ^ (and ², ᵀ), subscripts for _,
+    real minus signs and primes, upright function names and italic variables. Square roots are drawn like
+    LaTeX's: the √ (mark "root", raised) and a bar over what's under it (mark "bar"; sqrt's parentheses go)."""
+    out = []
+    state = {"mark": ""}
+
+    def add(piece, italic, level, mark=None):
+        mark = state["mark"] if mark is None else mark
+        if out and out[-1][1:] == [italic, level, mark] and not mark.startswith("root"):
+            out[-1][0] += piece
+        else:
+            out.append([piece, italic, level, mark])
+
+    def root(s, i, level):
+        """The √ at s[i] and what's under it: a (group) or a number or letter. Returns where it ends."""
+        add("√", False, level, "root")
+        under = re.match(r"\d+(\.\d+)?|[A-Za-z]", s[i + 1:])
+        if s[i + 1:i + 2] == "(":
+            end = _closing(s, i + 1)
+            inside, after = s[i + 2:end], end + 1
+        elif under:
+            inside, after = under.group(), i + 1 + len(under.group())
+        else:
+            return i + 1
+        saved, state["mark"] = state["mark"], "bar"
+        first = len(out)
+        walk(inside, level)
+        state["mark"] = saved
+        if any(p[2] > level for p in out[first:]):  # a superscript under the bar: raise the bar (and √) above it
+            out[first - 1][3] = "root tall"
+            for p in out[first:]:
+                p[3] = "bar tall" if p[3] == "bar" else p[3]
+        return after
+
+    def walk(s, level):
+        i = 0
+        while i < len(s):
+            c = s[i]
+            if c == "√":
+                i = root(s, i, level)
+            elif c in "^_" and i + 1 < len(s):
+                inner = level + 1 if c == "^" else -1
+                if s[i + 1] == "(":
+                    j = _closing(s, i + 1)
+                    walk(s[i + 2:j], inner)
+                    i = j + 1
+                else:
+                    m = re.match(r"-?\d+|[A-Za-z]" if c == "^" else r"[A-Za-z0-9]+", s[i + 1:])
+                    if m:
+                        walk(m.group(), inner)
+                        i += 1 + len(m.group())
+                    else:
+                        add(c, False, level)
+                        i += 1
+            elif c in SUPERSCRIPTS:
+                j = i
+                while j < len(s) and s[j] in SUPERSCRIPTS:
+                    j += 1
+                add("".join(SUPERSCRIPTS[ch] for ch in s[i:j]), False, level + 1)
+                i = j
+            elif c.isascii() and c.isalpha():
+                m = re.match(r"[A-Za-z]+", s[i:])
+                word = m.group()
+                name = next((f for f in sorted(FUNCTIONS, key=len, reverse=True) if word.startswith(f)), None)
+                if name == "sqrt":
+                    i = root(s[:i] + "√" + s[i + 4:], i, level) + 3  # back to s's positions ("sqrt" is 3 longer)
+                elif name and (len(word) == len(name) or s[i + len(name):i + len(name) + 1] != "("):
+                    if out and out[-1][0][-1:].isalnum() | (out[-1][0][-1:] == ")"):
+                        add("\u2009", False, level)  # a thin space: 4 sin(x), like LaTeX
+                    add(name, False, level)
+                    i += len(name)
+                elif c == "x" and level >= 0 and re.match(r"\s", s[i + 1:i + 2] or "a") and \
+                        re.search(r"\d\s$", s[:i]):  # "6 x 4": times
+                    add("×", False, level)
+                    i += 1
+                else:
+                    add(c, True, level)
+                    i += 1
+            elif c == "-":
+                add("−", False, level)
+                i += 1
+            elif c == "'":
+                add("′", False, level)
+                i += 1
+            elif c == "*":
+                add("·", False, level)
+                i += 1
+            else:
+                add(c, False, level)
+                i += 1
+
+    walk(text, 0)
+    return out
+
+
+def math_text(pieces):
+    """The plain text of typeset math (for measuring)."""
+    return "".join(p[0] for p in pieces)
+
+
+def parse(text, lang="python", math=False):
     """Question text -> blocks (JSON-friendly lists):
-         ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]], ...], aligned], ...]]   (one per line)
-         ["code", numbered, [[[token, str], ...], ...]]                                         (one entry per line)
-    lang is used for inline `code` (code panels name their own language)."""
+         ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]] | ["math", [display, pieces]], ...],
+                    aligned], ...]]                                                     (one per line)
+         ["code", numbered, [[[token, str], ...], ...]]                                (one entry per line)
+         ["matrix", [row, ...]]                                                        (math only: matrix rows)
+    lang is used for inline `code` (code panels name their own language). math=True (the math modes) finds
+    equations and variables and typesets them (see math_runs)."""
     blocks, lines = [], text.split("\n")
     i = 0
     while i < len(lines):
@@ -129,8 +380,19 @@ def parse(text, lang="python"):
             blocks.append(["code", bool(fence.group(2)), [highlight(l, block_lang) for l in code_lines]])
             i = j + 1
             continue
+        if math and ALIGNED.match(lines[i]) and not CHOICE_LINE.match(lines[i]):
+            j = i  # matrix rows (and the "A = [" before them) go in one box, in the LaTeX typewriter font
+            while j < len(lines) and lines[j].strip() and (ALIGNED.match(lines[j]) or lines[j].lstrip().startswith("[")):
+                j += 1
+            blocks.append(["matrix", [l.rstrip().replace("-", "−") for l in lines[i:j]]])
+            i = j
+            continue
         if not blocks or blocks[-1][0] != "text":
             blocks.append(["text", []])
+        if math and "`" not in lines[i]:
+            blocks[-1][1].append([bool(CHOICE_LINE.match(lines[i])), math_runs(lines[i]), False])
+            i += 1
+            continue
         runs = []
         for k, part in enumerate(re.split(r"`([^`]+)`", lines[i])):
             if part:
@@ -165,6 +427,13 @@ def plain(text):
         out += [f"{n:>{width}} | {l}" for n, l in enumerate(code, 1)] if fence.group(2) else ["    " + l for l in code]
         i = j + 1
     return "\n".join(out)
+
+
+MATH_MODES = set()  # filled in by main.py: the modes in the math categories
+
+
+def is_math(mode):
+    return mode in MATH_MODES
 
 
 def lang_for(mode):

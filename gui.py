@@ -47,7 +47,10 @@ HEADING = ("Helvetica", 17, "bold")
 CHECK = ("Helvetica", 14)
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
-FONT_FILES = ["VoxelVerse.ttf", "VoxelVerseMono.ttf"]  # built by tools/build_font.py
+FONT_FILES = ["VoxelVerse.ttf", "VoxelVerseMono.ttf",  # built by tools/build_font.py
+              "latinmodern-math.otf", "lmroman10-italic.otf", "lmmono10-regular.otf"]  # LaTeX's fonts, for math
+# math: upright text and symbols, italic variables, and matrices (the columns line up)
+MATH_FONTS = {"roman": "Latin Modern Math", "italic": "Latin Modern Roman", "mono": "Latin Modern Mono"}
 
 
 def register_fonts():
@@ -110,6 +113,9 @@ def style_widgets(root):
                     darkcolor=C["accent"], font=UI_BOLD)
     style.map("Accent.TButton", background=[("active", C["accent_hover"])])
 
+    style.configure("Vertical.TScrollbar", background=C["field"], troughcolor=C["panel"], bordercolor=C["panel"],
+                    arrowcolor=C["muted"], lightcolor=C["field"], darkcolor=C["field"])
+    style.map("Vertical.TScrollbar", background=[("active", C["border"])])
     style.configure("TCheckbutton", background=C["panel"], foreground=C["text"], padding=(4, 6),
                     indicatorbackground=C["field"], indicatorforeground=C["text"],
                     indicatormargin=(0, 0, 10, 0), font=CHECK)
@@ -118,9 +124,10 @@ def style_widgets(root):
 
 
 class App:
-    def __init__(self, root, modes, default_modes):
+    def __init__(self, root, modes, default_modes, categories=None):
         self.root = root
         self.modes = modes                     # name -> function returning a Question
+        self.categories = categories or {"modes": list(modes)}   # menu heading -> its modes
         self.question = None
         self.answered = False
         self.correct = self.attempted = 0
@@ -128,6 +135,8 @@ class App:
         self.started_at = None
         self.timer_job = None
         self.panels = {}  # Text widget -> its rounded code panels (Canvases)
+        self.math_boxes = {}  # Text widget -> its math boxes (Canvases)
+        self.math_fonts = {}
         self.first_key = None                  # when the first character was typed (typing mode speed)
 
         root.title("SkillSharpener")
@@ -175,27 +184,34 @@ class App:
         ttk.Label(frame, text="Questions are drawn at random from every mode you tick.",
                   style="Muted.TLabel").pack(anchor="w", pady=(4, 14))
 
-        self.mode_vars = {}
-        for name in self.modes:
-            var = tk.BooleanVar(value=name in default_modes)
-            ttk.Checkbutton(frame, text=name.capitalize() if name.islower() else name,
-                            variable=var).pack(anchor="w")
-            self.mode_vars[name] = var
-
+        # the buttons go above the list, so they stay on screen however short the window is
         row = ttk.Frame(frame, style="Panel.TFrame")
-        row.pack(anchor="w", pady=(14, 0))
-        ttk.Button(row, text="All", command=lambda: self.set_all(True)).pack(side="left")
-        ttk.Button(row, text="None", command=lambda: self.set_all(False)).pack(side="left", padx=8)
-
+        row.pack(anchor="w")
+        ttk.Button(row, text="All", width=6, command=lambda: self.set_all(True)).pack(side="left")
+        ttk.Button(row, text="None", width=6, command=lambda: self.set_all(False)).pack(side="left", padx=8)
+        ttk.Button(row, text="Start  →", style="Accent.TButton", command=self.start).pack(side="left", padx=(16, 0))
         self.menu_warning = ttk.Label(frame, text="", style="Muted.TLabel", foreground=C["warn"])
-        self.menu_warning.pack(anchor="w", pady=(14, 0))
-        ttk.Button(frame, text="Start  →", style="Accent.TButton",
-                   command=self.start).pack(anchor="w", pady=(6, 0))
+        self.menu_warning.pack(anchor="w", pady=(4, 6))
+
+        self.mode_vars = {}
+        columns = ttk.Frame(frame, style="Panel.TFrame")
+        columns.pack(anchor="w", fill="x")
+        for i, (category, names) in enumerate(self.categories.items()):
+            column = ttk.Frame(columns, style="Panel.TFrame")  # two categories per row, in order
+            column.grid(row=i // 2, column=i % 2, sticky="nw", padx=(0, 40), pady=(0 if i < 2 else 18, 0))
+            ttk.Label(column, text=category.capitalize(), style="Muted.TLabel", font=UI_BOLD).pack(anchor="w",
+                                                                                                    pady=(0, 4))
+            for name in names:
+                var = tk.BooleanVar(value=name in default_modes)
+                ttk.Checkbutton(column, text=name.capitalize() if name.islower() else name,
+                                variable=var).pack(anchor="w")
+                self.mode_vars[name] = var
+
         return frame
 
     def set_all(self, value):
-        for var in self.mode_vars.values():
-            var.set(value)
+        for name, var in self.mode_vars.items():
+            var.set(value and name != "typing custom")  # custom is for one text you choose, so All leaves it out
 
     def selected_modes(self):
         return [name for name, var in self.mode_vars.items() if var.get()]
@@ -219,12 +235,19 @@ class App:
         frame = ttk.Frame(parent, style="Panel.TFrame", padding=24)
         frame.columnconfigure(0, weight=1)
 
-        header = ttk.Frame(frame, style="Panel.TFrame")
-        header.grid(row=0, column=0, sticky="ew")
+        head = ttk.Frame(frame, style="Panel.TFrame")  # the header line, and the mode's settings under it
+        head.grid(row=0, column=0, sticky="ew")
+        header = ttk.Frame(head, style="Panel.TFrame")
+        header.pack(fill="x")
         self.mode_label = ttk.Label(header, text="", style="Muted.TLabel", font=UI_BOLD)
         self.mode_label.pack(side="left")
         self.timer_label = ttk.Label(header, text="", style="Muted.TLabel", font=MONO)
         self.timer_label.pack(side="right")
+
+        # a mode's own options (typing custom's text, 24's target), shown with its questions
+        self.settings_bar = ttk.Frame(head, style="Panel.TFrame")  # packed under the header when the mode has any
+        self.settings_shown = None   # the Settings the bar was built for
+        self.settings_entries = {}   # key -> Entry
 
         self.copied_label = ttk.Label(header, text="", style="Muted.TLabel", foreground=C["good"])
         self.copied_label.pack(side="left", padx=16)
@@ -285,8 +308,8 @@ class App:
         frame.bind("<Configure>", lambda e: self.hint_label.configure(wraplength=e.width - 60), add="+")
         return frame
 
-    def next_question(self):
-        mode = random.choice(self.selected_modes())
+    def next_question(self, mode=None):
+        mode = mode or random.choice(self.selected_modes())
         self.current_mode = mode
         for _ in range(5):  # if a generator ever fails (e.g. a bad random draw), just draw again
             try:
@@ -326,8 +349,56 @@ class App:
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
             self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
             self.tip_label.configure(text="Enter submits · Enter again for the next question")
-        self.answer_widget().focus_set()
-        self.start_timer()
+        self.show_settings(getattr(self.question, "settings", None))
+        if getattr(self.question, "settings", None) and not all(self.question.settings.values.values()):
+            next(iter(self.settings_entries.values())).focus_set()  # nothing to practice yet: fill in the box
+        else:
+            self.answer_widget().focus_set()
+        if self.question.timed:  # typing: no Submit button; it's scored when you reach the end of the text
+            self.submit_button.pack_forget()
+            self.tip_label.configure(text="Scored when you reach the end · Enter for the next one"
+                                     if getattr(self.question, "finish_at", None) else "")
+            if self.timer_job:  # and the clock starts with your first character (note_first_key)
+                self.root.after_cancel(self.timer_job)
+                self.timer_job = None
+            self.started_at = time.monotonic()
+            self.timer_label.configure(text=self.format_time(0), foreground=C["muted"])
+        else:
+            self.submit_button.pack(side="left", before=self.skip_button)
+            self.start_timer()
+
+    # ---------- a mode's settings ----------
+
+    def show_settings(self, settings):
+        if settings is self.settings_shown:
+            return
+        for child in self.settings_bar.winfo_children():
+            child.destroy()
+        self.settings_entries = {}
+        self.settings_shown = settings
+        if not settings:
+            self.settings_bar.pack_forget()
+            return
+        self.settings_bar.pack(anchor="w", pady=(10, 0))
+        for key, label, kind, low, high in settings.fields:
+            ttk.Label(self.settings_bar, text=label, style="Muted.TLabel").pack(side="left", padx=(0, 6))
+            entry = tk.Entry(self.settings_bar, font=MONO, width=5 if kind == "int" else 28, bg=C["field"],
+                             fg=C["text"], insertbackground=C["text"], relief="flat", highlightthickness=2,
+                             highlightbackground=C["field"], highlightcolor=C["accent"])
+            entry.insert(0, str(settings.values[key]))
+            entry.pack(side="left", padx=(0, 12), ipady=2)
+            entry.bind("<Return>", lambda _e: self.apply_settings())
+            self.settings_entries[key] = entry
+        ttk.Button(self.settings_bar, text="Apply", command=self.apply_settings).pack(side="left")
+
+    def apply_settings(self):
+        """Store the new values and make a new question of this mode with them."""
+        settings = self.settings_shown
+        problem = settings.apply({key: entry.get() for key, entry in self.settings_entries.items()})
+        if problem:
+            self.show_rich(self.feedback, problem, C["warn"])
+            return
+        self.next_question(self.current_mode)
 
     # ---------- question text (selectable) ----------
 
@@ -367,17 +438,30 @@ class App:
 
     def render_rich(self, t, text):
         t.configure(state="normal")
-        for panel in self.panels.pop(t, []):
+        for panel in self.panels.pop(t, []) + self.math_boxes.pop(t, []):
             panel.destroy()
         t.delete("1.0", "end")
-        for kind, *rest in rich.parse(text, rich.lang_for(getattr(self, "current_mode", ""))):
+        mode = getattr(self, "current_mode", "")
+        size = tkfont.Font(font=t.cget("font")).actual("size")
+        math_size = round(abs(size) * 1.05)
+        for kind, *rest in rich.parse(text, rich.lang_for(mode), rich.is_math(mode)):
             if kind == "code":
                 t.window_create("end", window=self.code_panel(t, *rest), pady=8)
                 t.insert("end", "\n")
                 continue
+            if kind == "matrix":
+                t.window_create("end", window=self.math_box(t, True, [[row, False, 0, ""] for row in rest[0]],
+                                                            math_size, mono=True), pady=4)
+                t.insert("end", "\n")
+                continue
             for is_choice, runs, aligned in rest[0]:
                 for run_kind, content in runs:
-                    if run_kind == "plain":
+                    if run_kind == "math":
+                        display, pieces = content
+                        t.window_create("end", window=self.math_box(t, display, pieces, math_size // 2 if is_choice
+                                                                    else math_size), align="center",
+                                        pady=3 if display else 1, padx=1)
+                    elif run_kind == "plain":
                         t.insert("end", content, ("choice",) if is_choice else ("aligned",) if aligned else ())
                     else:
                         for token, piece in content:
@@ -426,6 +510,78 @@ class App:
         canvas.code_window = canvas.create_window(self.PANEL_PAD_X, self.PANEL_PAD_Y, window=code, anchor="nw")
         canvas.bind("<Configure>", lambda e: self.draw_panel(canvas, e.width, e.height))
         self.panels.setdefault(host, []).append(canvas)
+        return canvas
+
+    def math_font(self, kind, size):
+        key = (kind, size)
+        if key not in self.math_fonts:
+            self.math_fonts[key] = tkfont.Font(family=MATH_FONTS[kind], size=size,
+                                               slant="italic" if kind == "italic" else "roman")
+        return self.math_fonts[key]
+
+    def math_box(self, host, display, pieces, size, mono=False):
+        """Typeset math (rich.math_pieces) in the LaTeX fonts on a small Canvas with a rounded box: italic
+        variables, raised superscripts, lowered subscripts. Long equations wrap at their spaces. mono: matrix
+        rows, one piece per line, in the typewriter font."""
+        pad_x, pad_y = (11, 7) if display else (5, 2)
+        base = self.math_font("mono" if mono else "roman", size)
+        ascent, descent = base.metrics("ascent"), base.metrics("descent")
+        shift = {1: -round(size * 0.42), 2: -round(size * 0.72), -1: round(size * 0.22)}
+        scale = {1: 0.7, 2: 0.5, -1: 0.7}
+        # cut into words (at the spaces of the main line) so a long equation can wrap
+        words = []
+        for text, italic, level, mark in pieces:
+            for part in (re.split(r"( +)", text) if level == 0 and not italic and not mono and not mark else [text]):
+                if part:
+                    words.append((part, italic, level, mark))
+        limit = max(host.winfo_width() - 2 * pad_x - 12, 200)
+        rows, x, row = [], 0, []
+        for text, italic, level, mark in words:
+            font = self.math_font("mono" if mono else "italic" if italic else "roman",
+                                  max(6, round(size * scale.get(level, 1))))
+            width = font.measure(text)
+            if mark.startswith("root"):  # Latin Modern's √ hangs below the line: raise it to meet the bar (like LaTeX)
+                row.append((text, font, x, -round(size * (0.95 if "tall" in mark else 0.71)), mark))
+                x += width
+                continue
+            if mono or (row and x + width > limit and text.strip() and row[-1][0].isspace()):
+                if row:
+                    rows.append(row)
+                row, x = [], 0
+                if not mono and not text.strip():
+                    continue
+            row.append((text, font, x, shift.get(level, 0), mark))
+            x += width
+        rows.append(row)
+        lifts = [lift for r in rows for _, _, _, lift, mark in r if not mark.startswith("root")]
+        raise_, drop = -min(lifts + [0]), max(lifts + [0])
+        if any(m.startswith("root") for r in rows for *_, m in r):  # room for the √'s top and tail
+            raise_ = max(raise_, round(size * (0.3 if any("tall" in m for r in rows for *_, m in r) else 0)))
+            drop = max(drop, round(size * 0.06))
+        line = ascent + descent + raise_ + drop
+        width = max((x + f.measure(t) for r in rows for t, f, x, _, _ in r[-1:]), default=0)
+        canvas = tk.Canvas(host, bg=host.cget("bg"), highlightthickness=0, borderwidth=0,
+                           width=width + 2 * pad_x, height=len(rows) * line + 2 * pad_y)
+        w, h, r = width + 2 * pad_x, len(rows) * line + 2 * pad_y, 8 if display else 5
+        points = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
+        canvas.create_polygon(points, smooth=True, fill=rich.PANEL, outline="#303136")
+        for n, items in enumerate(rows):
+            baseline = pad_y + n * line + raise_ + ascent
+            for text, font, x, lift, mark in items:
+                canvas.create_text(pad_x + x, baseline + lift - font.metrics("ascent"), text=text, font=font,
+                                   fill="#ececec", anchor="nw")
+            bars, last = [], None  # the square roots' bars, each over what's under its √
+            for text, font, x, _, mark in items:
+                if mark.startswith("bar"):
+                    if last and last.startswith("bar"):
+                        bars[-1][1] = x + font.measure(text)
+                    else:
+                        bars.append([x, x + font.measure(text), "tall" in mark])
+                last = mark
+            for start, end, tall in bars:
+                y = baseline - round(size * (0.97 if tall else 0.73))
+                canvas.create_line(pad_x + start, y, pad_x + end, y, fill="#ececec", width=max(1, round(size * 0.04)))
+        self.math_boxes.setdefault(host, []).append(canvas)
         return canvas
 
     def draw_panel(self, canvas, w, h):
@@ -577,8 +733,18 @@ class App:
     # ---------- answer box ----------
 
     def note_first_key(self, event):
+        if not (self.question and self.question.timed) or self.answered:
+            return
         if self.first_key is None and event.char and event.char.isprintable():
             self.first_key = time.monotonic()
+            self.start_timer()  # typing: the clock starts now
+        if getattr(self.question, "finish_at", None):
+            self.root.after_idle(self.check_finished)  # after the key's character is in the box
+
+    def check_finished(self):
+        """Typing: score it as soon as the text is as long as the target."""
+        if not self.answered and len(self.entry.get()) >= self.question.finish_at:
+            self.on_enter()
 
     def answer_widget(self):
         return self.code_box if self.question and self.question.multiline else self.entry
@@ -604,30 +770,92 @@ class App:
     # ---------- scratch paper ----------
 
     def build_scratch(self, parent):
-        frame = ttk.Frame(parent, style="Panel.TFrame", padding=16)
-        frame.rowconfigure(1, weight=2)  # scratch paper
-        frame.rowconfigure(3, weight=3)  # code to run
-        frame.columnconfigure(0, weight=1)
+        """The side panel: a scrolling column of sections (scratch paper, code runner, identities), each of
+        which opens and closes from its title."""
+        outer = ttk.Frame(parent, style="Panel.TFrame")
+        canvas = tk.Canvas(outer, bg=C["panel"], highlightthickness=0, borderwidth=0)
+        bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        column = ttk.Frame(canvas, style="Panel.TFrame", padding=16)
+        window = canvas.create_window(0, 0, window=column, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window, width=e.width))
+        column.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        self.side_canvas = canvas
 
-        header = ttk.Frame(frame, style="Panel.TFrame")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        ttk.Label(header, text="Scratch paper", style="Panel.TLabel", font=UI_BOLD).pack(side="left")
-        ttk.Button(header, text="Clear", command=lambda: self.scratch.delete("1.0", "end")).pack(side="right")
+        def wheel(event):
+            widget = event.widget
+            if isinstance(widget, tk.Text) and widget.yview() != (0.0, 1.0):
+                return  # a box with more lines than fit scrolls itself
+            if canvas.yview() != (0.0, 1.0):
+                step = -event.delta if sys.platform == "darwin" else -event.delta // 120
+                canvas.yview_scroll(step, "units")
+        outer.bind("<Enter>", lambda e: self.root.bind_all("<MouseWheel>", wheel))
+        outer.bind("<Leave>", lambda e: self.root.unbind_all("<MouseWheel>"))
 
-        self.scratch = tk.Text(frame, font=TEXT, bg=C["field"], fg=C["text"], wrap="word", undo=True,
-                               insertbackground=C["text"], relief="flat", padx=12, pady=10, height=6,
+        scratch = self.section(column, "Scratch paper")
+        ttk.Button(scratch.header, text="Clear", command=lambda: self.scratch.delete("1.0", "end")).pack(side="right")
+        self.scratch = tk.Text(scratch.body, font=TEXT, bg=C["field"], fg=C["text"], wrap="word", undo=True,
+                               insertbackground=C["text"], relief="flat", padx=12, pady=10, height=9, width=1,
                                highlightthickness=2, highlightbackground=C["field"],
                                highlightcolor=C["accent"], selectbackground=C["accent"])
-        self.scratch.grid(row=1, column=0, sticky="nsew")
-        self.build_runner(frame)
+        self.scratch.pack(fill="x")
+        self.build_runner(self.section(column, "Try code"))
+        self.build_identities(self.section(column, "Identities", open_=False))
+        return outer
+
+    def section(self, parent, title, open_=True):
+        """A titled block whose body shows or hides when you click the title."""
+        frame = ttk.Frame(parent, style="Panel.TFrame")
+        frame.pack(fill="x", pady=(0, 14))
+        frame.header = ttk.Frame(frame, style="Panel.TFrame")
+        frame.header.pack(fill="x")
+        frame.body = ttk.Frame(frame, style="Panel.TFrame")
+        toggle = ttk.Label(frame.header, style="Panel.TLabel", font=UI_BOLD, cursor="hand2")
+        toggle.pack(side="left")
+
+        def show(is_open):
+            frame.is_open = is_open
+            toggle.configure(text=("▾  " if is_open else "▸  ") + title)
+            if is_open:
+                frame.body.pack(fill="x", pady=(10, 0))
+            else:
+                frame.body.pack_forget()
+        frame.show = show
+        toggle.bind("<Button-1>", lambda e: show(not frame.is_open))
+        show(open_)
         return frame
 
-    # ---------- code runner (under the scratch paper) ----------
+    def build_identities(self, section):
+        """Trig and vector calculus identities, for reference (identities.py)."""
+        import identities
+        lines = identities.reference()
+        box = tk.Text(section.body, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="word",
+                      height=len(lines) + 4, width=1, relief="flat", padx=12, pady=10, highlightthickness=0,
+                      cursor="arrow", selectbackground=C["accent"])
+        box.tag_configure("title", foreground=C["accent"], font=UI_BOLD, spacing1=14, spacing3=2)
+        box.tag_configure("group", foreground=C["muted"], spacing1=8)
+        box.tag_configure("line", lmargin1=16, lmargin2=40)  # wrapped lines indent further
+        box.tag_configure("note", foreground=C["muted"], spacing1=14)
+        for i, (kind, text) in enumerate(lines):
+            box.insert("end", text + ("\n" if i < len(lines) - 1 else ""), kind)
+        box.bind("<Key>", lambda e: None if (e.state & 0x8 or e.state & 0x4) else "break")  # read-only, copy ok
+        box.pack(fill="x")
+        self.identities_box = box
 
-    def build_runner(self, frame):
-        header = ttk.Frame(frame, style="Panel.TFrame")
-        header.grid(row=2, column=0, sticky="ew", pady=(14, 10))
-        ttk.Label(header, text="Try code", style="Panel.TLabel", font=UI_BOLD).pack(side="left")
+        def fit(_event=None):  # as tall as its wrapped lines, so the panel (not the box) scrolls
+            rows = box.count("1.0", "end", "displaylines")
+            if rows and rows[0] + 1 != int(box.cget("height")):
+                box.configure(height=rows[0] + 1)
+        box.bind("<Configure>", lambda e: self.root.after_idle(fit), add="+")
+
+    # ---------- code runner (a side panel section) ----------
+
+    def build_runner(self, section):
+        frame = section.body
+        header = ttk.Frame(frame, style="Panel.TFrame")  # language, Clear and Run, above the code box
+        header.pack(fill="x", pady=(0, 8))
         self.run_button = ttk.Button(header, text="Run ▶", style="Accent.TButton", command=self.run_code, width=6)
         self.run_button.pack(side="right")
         ttk.Button(header, text="Clear", command=self.clear_run, width=5).pack(side="right", padx=(0, 6))
@@ -643,7 +871,8 @@ class App:
                                undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
                                highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
                                selectbackground=C["accent"], tabs=("4c",))
-        self.run_box.grid(row=3, column=0, sticky="nsew")
+        self.run_box.configure(height=12)
+        self.run_box.pack(fill="x")
         self.run_box.bind("<Return>", self.run_return)
         for key in ("<Command-Return>", "<Control-Return>"):
             self.run_box.bind(key, lambda e: (self.run_code(), "break")[1])
@@ -652,7 +881,7 @@ class App:
         self.run_out = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=4, width=1, wrap="word",
                                relief="flat", padx=10, pady=6, highlightthickness=0, selectbackground=C["accent"],
                                cursor="arrow")
-        self.run_out.grid(row=4, column=0, sticky="nsew", pady=(8, 0))
+        self.run_out.pack(fill="x", pady=(8, 0))
         self.run_out.tag_configure("err", foreground=C["bad"])
         self.run_out.tag_configure("note", foreground=C["muted"])
         self.run_out.bind("<Key>", lambda e: None if (e.state & 0x8 or e.state & 0x4) else "break")  # read-only, copy ok
@@ -722,11 +951,11 @@ class App:
             self.show_run(*result.get("value", ("", "error: couldn't run the compiler")))
         self.root.after(50, check)
 
-def run(modes, default_modes):
+def run(modes, default_modes, categories=None):
     register_fonts()  # must happen before Tk starts
     root = tk.Tk()
     load_fonts(root)
-    App(root, modes, default_modes)
+    App(root, modes, default_modes, categories)
     # bring the window to the front when it opens
     root.lift()
     root.attributes("-topmost", True)
