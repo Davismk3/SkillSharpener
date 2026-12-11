@@ -23,7 +23,8 @@ def describe(mode):
     return json.dumps({"mode": mode, "text": current.text, "hint": current.hint,
                        "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
-                       "speech": mode == "level 1",
+                       "speech": getattr(current, "speech", False),  # AFK: read aloud, answered out loud
+                       "spoken": getattr(current, "spoken", None),
                        "rich": parse(current.text, lang_for(mode), is_math(mode)),
                        "needs_torch": getattr(current, "needs_torch", False),
                        "settings": settings.describe() if settings else None,
@@ -68,7 +69,9 @@ def grade(response, seconds=None):
     else:
         status, message = current.grade(response)
     shown, retryable = retry_feedback(current, status, message)  # wrong code: fix it and resubmit
+    from mental_verbal import spoken_text
     return json.dumps({"status": status, "message": shown, "retryable": retryable,
+                       "spoken": spoken_text(message) if getattr(current, "speech", False) else None,
                        "rich": parse(shown, lang_for(current_mode), is_math(current_mode))})
 
 

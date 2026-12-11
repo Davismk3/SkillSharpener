@@ -41,7 +41,6 @@ let correct = 0, attempted = 0;
 const times = [];
 let startedAt = 0, timerId = null;
 let firstKeyAt = null; // typing mode: speed is timed from the first keystroke
-let speechQuestion = null;
 
 // ---------- mode menu ----------
 
@@ -96,6 +95,7 @@ function setAll(value) {
 
 function showMenu() {
   stopTimer();
+  stopAfk(); // no more talking or listening behind the menu
   $("menu").hidden = false;
   $("quiz").hidden = true;
   $("modesBtn").disabled = true;
@@ -149,16 +149,8 @@ function showQuestion() {
   else if ((question.mode === "Python" || question.mode === "PyTorch") && runLang !== "python") setRunLang("python");
   setQuestionText(question);
   $("speechControls").hidden = !question.speech;
-  if (question.speech) {
-    speechQuestion = question;
-    $("keys").hidden = true;
-    if ("speechSynthesis" in window) {
-      speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(question.text.replaceAll("×", "times").replaceAll("^", " to the power of "));
-      utterance.onend = () => { if (question === speechQuestion && !answered) startListening(true); };
-      speechSynthesis.speak(utterance);
-    } else startListening(true);
-  } else speechQuestion = null;
+  stopAfk();
+  if (question.speech) askAloud(question);
   $("hintBtn").disabled = !question.hint;
   $("revealBtn").hidden = !question.reveal;
   $("submitBtn").disabled = false;
@@ -183,22 +175,87 @@ function showQuestion() {
   else if (!matchMedia("(pointer: coarse)").matches || wasTyping) answer.focus();
 }
 
+// ---------- AFK: hands-free. Each question is read aloud, the answer is heard, the feedback is spoken, and the
+// next question starts by itself. Nothing waits for a tap: silence or a mumble just means listening again. ----------
+
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-function startListening(automatic = false) {
-  if (!SpeechRecognition) { $("speechStatus").textContent = "Voice recognition isn't available in this browser. Try Chrome, or type the answer below."; answer.hidden = false; answer.focus(); return; }
-  const recognition = new SpeechRecognition();
-  recognition.lang = navigator.language || "en-US";
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-  $("listenBtn").disabled = true;
-  $("speechStatus").textContent = automatic ? "Listening for your answer…" : "Listening…";
-  recognition.onresult = (event) => { answer.value = event.results[0][0].transcript; $("speechStatus").textContent = `Heard: “${answer.value}”`; submit(); };
-  recognition.onerror = (event) => { $("speechStatus").textContent = event.error === "not-allowed" ? "Microphone access is blocked. Allow it in browser settings." : "Didn't catch that. Tap to try again."; };
-  recognition.onend = () => { $("listenBtn").disabled = false; };
-  try { recognition.start(); }
-  catch { $("listenBtn").disabled = false; $("speechStatus").textContent = "Tap Speak answer to start the microphone."; }
+let recognition = null;   // the microphone session in progress
+let utterance = null;     // kept here: Chrome can drop an utterance's events once nothing refers to it
+let afkTimers = [];
+let unheard = 0;          // listens in a row that heard nothing (every third, the question is read again)
+
+const afkOn = (q) => q === question && q.speech && !answered && $("menu").hidden;
+const later = (fn, ms) => afkTimers.push(setTimeout(fn, ms));
+
+function stopAfk() {
+  afkTimers.forEach(clearTimeout);
+  afkTimers = [];
+  if (recognition) { recognition.onend = recognition.onresult = recognition.onerror = null; try { recognition.abort(); } catch {} recognition = null; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
-$("listenBtn").addEventListener("click", () => startListening());
+
+// Say text, then call next once: on the voice's end event, or after a generous estimate if it never comes.
+function say(text, next) {
+  if (!("speechSynthesis" in window)) { later(next, 1500); return; }
+  speechSynthesis.cancel();
+  let done = false;
+  const finish = () => { if (!done) { done = true; later(next, 400); } };
+  later(() => {
+    utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-US";
+    utterance.onend = utterance.onerror = finish;
+    try { speechSynthesis.speak(utterance); } catch { finish(); }
+  }, 120); // speaking right after cancel() is sometimes dropped
+  later(finish, 2500 + text.length * 90);
+}
+
+function askAloud(q) {
+  unheard = 0;
+  $("speechStatus").textContent = "Reading the question…";
+  say(q.spoken || q.text, () => listen(q));
+}
+
+function listen(q) {
+  if (!afkOn(q)) return;
+  if (!SpeechRecognition) {
+    $("speechStatus").textContent = "This browser can't listen. Use Chrome or Safari for hands-free mode.";
+    return;
+  }
+  if (recognition) { recognition.onend = null; try { recognition.abort(); } catch {} }
+  const heard = recognition = new SpeechRecognition();
+  heard.lang = "en-US";
+  heard.interimResults = false;
+  heard.maxAlternatives = 1;
+  let got = false, blocked = false;
+  heard.onresult = (event) => {
+    got = true;
+    answer.value = event.results[0][0].transcript;
+    $("speechStatus").textContent = `Heard: “${answer.value}”`;
+    submit();
+  };
+  heard.onerror = (event) => {
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      blocked = true;
+      $("speechStatus").textContent = "The microphone is blocked. Allow it for this site, then press Speak answer.";
+    }
+  };
+  heard.onend = () => {
+    if (recognition === heard) recognition = null;
+    if (got || blocked || !afkOn(q)) return;
+    unheard += 1;
+    if (unheard % 3 === 0) say(q.spoken || q.text, () => listen(q)); // been quiet a while: ask again
+    else later(() => listen(q), 250);
+  };
+  try {
+    heard.start();
+    $("speechStatus").textContent = "🎙 Listening for your answer…";
+    later(() => { if (recognition === heard && !got) try { heard.stop(); } catch {} }, 15000); // never hang
+  } catch {
+    later(() => listen(q), 1000);
+  }
+}
+
+$("listenBtn").addEventListener("click", () => { stopAfk(); if (question && question.speech && !answered) listen(question); });
 
 // ---------- a mode's own settings (typing custom's text, 24's target), shown with its questions ----------
 
@@ -425,9 +482,9 @@ async function submit() {
   else $("feedback").textContent = result.message;
   $("feedback").className = "out " + result.status;
   if (result.status === "retry") {
-    if (question.speech) {
-      const currentQuestion = question;
-      speakFeedbackThen(result.message, () => { if (question === currentQuestion && !answered) startListening(true); });
+    if (question.speech) { // couldn't make out the answer: say so, then listen again
+      const q = question;
+      say(result.spoken || result.message, () => listen(q));
     }
     return;
   }
@@ -455,9 +512,9 @@ async function submit() {
   }
   $("submitBtn").textContent = "Next →";
   $("skipBtn").textContent = "Skip";
-  if (question.speech) {
-    const currentQuestion = question;
-    speakFeedbackThen(result.message, () => { if (question === currentQuestion && answered) nextQuestion(); });
+  if (question.speech) { // say how it went, then on to the next question
+    const q = question;
+    say(result.spoken || result.message, () => { if (q === question && answered && $("menu").hidden) nextQuestion(); });
   }
 }
 
@@ -470,19 +527,6 @@ function showReveal() {
 
 function showHint() {
   if (question && question.hint) $("hint").textContent = "Hint: " + question.hint;
-}
-
-function speakFeedbackThen(message, next) {
-  if (!("speechSynthesis" in window)) { setTimeout(next, 2200); return; }
-  speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(message);
-  let continued = false;
-  const continueOnce = () => { if (continued) return; continued = true; setTimeout(next, 800); };
-  utterance.onend = continueOnce;
-  utterance.onerror = continueOnce;
-  speechSynthesis.speak(utterance);
-  // Keep the session moving if a browser voice fails to emit its completion event.
-  setTimeout(continueOnce, Math.max(3200, message.length * 70));
 }
 
 // ---------- timer ----------

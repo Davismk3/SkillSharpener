@@ -1,11 +1,12 @@
 """Dark-mode window: a mode menu, the question area, and a scratch paper notepad."""
 import ctypes
 import ctypes.util
+import queue
 import random
 import re
-import subprocess
 import sys
 import time
+import threading
 import tkinter as tk
 import traceback
 import tkinter.font as tkfont
@@ -13,6 +14,7 @@ from pathlib import Path
 from tkinter import ttk
 
 import rich
+import voice
 from question import CORRECT, DONE, INCORRECT, RETRY, retry_feedback
 
 C = {
@@ -135,8 +137,14 @@ class App:
         self.times = []                        # seconds taken on each graded question
         self.started_at = None
         self.timer_job = None
-        self.afk_submit_job = None
-        self.afk_advance_job = None
+        self.afk_submit_job = None  # dictation fallback: submit once the dictated text stops changing
+        # AFK (hands-free): every question gets a round number; speaking, listening and their timers belong to
+        # one round, and anything from an older round is ignored (a new question or the menu ends a round)
+        self.afk_round = 0
+        self.afk_jobs = []
+        self.afk_voice = None       # the `say` process talking right now
+        self.afk_unheard = 0        # listens in a row that heard nothing
+        self.voice_results = queue.Queue()  # (round, kind, text) from the listening thread
         self.panels = {}  # Text widget -> its rounded code panels (Canvases)
         self.math_boxes = {}  # Text widget -> its math boxes (Canvases)
         self.math_fonts = {}
@@ -177,6 +185,7 @@ class App:
 
         self.build_scratch(body).grid(row=0, column=1, sticky="nsew")
         self.show_menu()
+        self.poll_voice()  # answers heard by the AFK listener arrive here
 
     # ---------- mode menu ----------
 
@@ -223,6 +232,7 @@ class App:
         return [name for name, var in self.mode_vars.items() if var.get()]
 
     def show_menu(self):
+        self.stop_afk()  # no more talking or listening behind the menu
         self.menu_frame.tkraise()
         self.menu_button.state(["disabled"])
 
@@ -319,12 +329,7 @@ class App:
     def next_question(self, mode=None):
         mode = mode or random.choice(self.selected_modes())
         self.current_mode = mode
-        if self.afk_submit_job:
-            self.root.after_cancel(self.afk_submit_job)
-            self.afk_submit_job = None
-        if self.afk_advance_job:
-            self.root.after_cancel(self.afk_advance_job)
-            self.afk_advance_job = None
+        self.stop_afk()
         for _ in range(5):  # if a generator ever fails (e.g. a bad random draw), just draw again
             try:
                 self.question = self.modes[mode]()
@@ -342,11 +347,6 @@ class App:
         elif mode in ("Python", "PyTorch") and self.run_lang != "python":
             self.set_run_lang("python")
         self.set_question_text(self.question.text)
-        if mode == "level 1" and sys.platform == "darwin":
-            # macOS has a built-in speech synthesizer. The focused answer field also accepts
-            # macOS Dictation, so users can dictate without extra Python audio packages.
-            spoken = self.question.text.replace("×", "times").replace("^", " to the power of ")
-            subprocess.Popen(["say", spoken], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.copied_label.configure(text="")
         self.show_rich(self.feedback, "")
         self.show_rich(self.reveal_text, "")
@@ -367,9 +367,7 @@ class App:
             self.code_box.grid_remove()
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
             self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
-            self.tip_label.configure(text=("Enter submits · use macOS Dictation to speak your answer"
-                                           if mode == "level 1" and sys.platform == "darwin"
-                                           else "Enter submits · Enter again for the next question"))
+            self.tip_label.configure(text="Enter submits · Enter again for the next question")
         self.show_settings(getattr(self.question, "settings", None))
         if getattr(self.question, "settings", None) and not all(self.question.settings.values.values()):
             next(iter(self.settings_entries.values())).focus_set()  # nothing to practice yet: fill in the box
@@ -387,6 +385,8 @@ class App:
         else:
             self.submit_button.pack(side="left", before=self.skip_button)
             self.start_timer()
+        if getattr(self.question, "speech", False):  # AFK: read it out and listen, hands-free
+            self.afk_start()
 
     # ---------- a mode's settings ----------
 
@@ -727,11 +727,9 @@ class App:
         shown, retryable = retry_feedback(self.question, status, message)
         self.show_rich(self.feedback, shown, color)
         if status == RETRY:
-            if self.current_mode == "level 1":
-                self.answered = True
-                self.attempted += 1
-                self.score_label.configure(text=f"Score  {self.correct} / {self.attempted}")
-                self.speak_afk_feedback_then_next(shown)
+            if getattr(self.question, "speech", False):  # couldn't make out the answer: say so, listen again
+                round_ = self.afk_round
+                self.afk_say(message, lambda: self.afk_listen(round_))
             return
         if retryable:  # wrong code: it scores as a miss, but stays open to fix and resubmit
             self.started_at += time.monotonic() - submitted_at
@@ -755,11 +753,105 @@ class App:
         self.show_rich(self.reveal_text, "")  # the feedback shows the code now
         self.submit_button.configure(text="Next  →")
         self.skip_button.configure(text="Skip")
-        if self.current_mode == "level 1":
-            self.speak_afk_feedback_then_next(shown)
+        if getattr(self.question, "speech", False):  # say how it went, then on to the next question
+            round_ = self.afk_round
+            self.afk_say(message, lambda: self.afk_round == round_ and self.answered and self.next_question())
+
+    # ---------- AFK: hands-free. The question is read aloud, the answer is heard (voice.py), the feedback is
+    # spoken, and the next question starts by itself. Silence just means listening again. ----------
+
+    def afk_later(self, ms, fn):
+        self.afk_jobs.append(self.root.after(ms, fn))
+
+    def stop_afk(self):
+        self.afk_round += 1  # the listening thread sees this and stops
+        for job in self.afk_jobs:
+            self.root.after_cancel(job)
+        self.afk_jobs = []
+        if self.afk_submit_job:
+            self.root.after_cancel(self.afk_submit_job)
+            self.afk_submit_job = None
+        if self.afk_voice and self.afk_voice.poll() is None:
+            self.afk_voice.terminate()
+        self.afk_voice = None
+
+    def afk_start(self):
+        """A new spoken question: read it out, then listen."""
+        round_ = self.afk_round
+        self.afk_unheard = 0
+        self.afk_say(getattr(self.question, "spoken", None) or self.question.text, lambda: self.afk_listen(round_))
+
+    def afk_say(self, text, then):
+        """Say text (with the feedback's words, not its symbols), then call then() once it's finished."""
+        from mental_verbal import spoken_text
+        round_ = self.afk_round
+        self.afk_voice = voice.speak(spoken_text(text))
+
+        def wait():
+            if self.afk_round != round_:
+                return
+            if self.afk_voice and self.afk_voice.poll() is None:
+                self.afk_later(100, wait)
+            else:
+                self.afk_later(350, then)  # a breath before listening, so the mic doesn't catch the voice
+        if self.afk_voice:
+            wait()
+        else:
+            self.afk_later(1500, then)
+
+    def afk_listen(self, round_):
+        if round_ != self.afk_round or self.answered:
+            return
+        if not voice.can_listen():
+            self.tip_label.configure(text="Speak with macOS Dictation (it's submitted when you pause) · for "
+                                          f"fully hands-free answers: {voice.MISSING}")
+            self.answer_widget().focus_set()
+            return
+        self.tip_label.configure(text="🎙 Listening for your answer…")
+        from mental_verbal import VOCABULARY
+
+        def work():
+            post = lambda kind, text: self.voice_results.put((round_, kind, text))
+            try:
+                heard = voice.listen(VOCABULARY, cancelled=lambda: self.afk_round != round_,
+                                     status=lambda text: post("status", text))
+                post("heard", heard)
+            except Exception as problem:  # no microphone access, no network for the first download, ...
+                post("error", str(problem))
+        threading.Thread(target=work, daemon=True).start()
+
+    def poll_voice(self):
+        """Pass what the listening thread heard to the window (Tk must only be used from this thread)."""
+        try:
+            while True:
+                round_, kind, text = self.voice_results.get_nowait()
+                if round_ != self.afk_round or self.answered:
+                    continue
+                if kind == "status":
+                    self.tip_label.configure(text="🎙 Listening for your answer…" if text == "listening" else text)
+                elif kind == "error":
+                    self.tip_label.configure(text=f"Couldn't listen ({text}). Check microphone access in System "
+                                                  "Settings → Privacy & Security → Microphone.")
+                elif text:
+                    self.tip_label.configure(text=f"Heard: “{text}”")
+                    self.entry.delete(0, "end")
+                    self.entry.insert(0, text)
+                    self.on_enter()
+                else:  # silence: listen again, and every third time read the question again
+                    self.afk_unheard += 1
+                    if self.afk_unheard % 3 == 0:
+                        self.afk_say(getattr(self.question, "spoken", None) or self.question.text,
+                                     lambda r=round_: self.afk_listen(r))
+                    else:
+                        self.afk_listen(round_)
+        except queue.Empty:
+            pass
+        self.root.after(100, self.poll_voice)
 
     def afk_answer_changed(self, *_):
-        if self.current_mode != "level 1" or self.answered or not self.entry_var.get().strip():
+        """Without voice.py's listener, macOS Dictation types into the answer box: submit when it pauses."""
+        if (not getattr(self.question, "speech", False) or voice.can_listen() or self.answered
+                or not self.entry_var.get().strip()):
             return
         if self.afk_submit_job:
             self.root.after_cancel(self.afk_submit_job)
@@ -768,23 +860,8 @@ class App:
 
     def submit_afk_answer(self):
         self.afk_submit_job = None
-        if self.current_mode == "level 1" and not self.answered and self.entry_var.get().strip():
+        if getattr(self.question, "speech", False) and not self.answered and self.entry_var.get().strip():
             self.on_enter()
-
-    def speak_afk_feedback_then_next(self, message):
-        if sys.platform == "darwin":
-            try:
-                process = subprocess.Popen(["say", message], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                def wait_for_voice():
-                    if process.poll() is None:
-                        self.afk_advance_job = self.root.after(150, wait_for_voice)
-                    elif self.current_mode == "level 1" and self.answered:
-                        self.afk_advance_job = self.root.after(700, self.next_question)
-                wait_for_voice()
-                return
-            except OSError:
-                pass
-        self.afk_advance_job = self.root.after(2500, self.next_question)
 
     # ---------- answer box ----------
 
