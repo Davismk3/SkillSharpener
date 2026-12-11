@@ -1,5 +1,5 @@
 // Offline support: keeps the app, your Python files, Pyodide and sympy on the phone after the first visit.
-const VERSION = "f5978089f97d"; // rewritten by tools/build_web.py whenever anything changes
+const VERSION = "fbf6d2233dad"; // rewritten by tools/build_web.py whenever anything changes
 const APP_CACHE = "app-" + VERSION;
 const CDN_CACHE = "pyodide-v0.27.7";
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";

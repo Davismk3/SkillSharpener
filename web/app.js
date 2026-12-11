@@ -57,6 +57,9 @@ function buildMenu(info) {
     if (old in settings) { settings[name] = settings[old]; delete settings[old]; store.set("settings", settings); }
   const list = $("modeList");
   list.textContent = "";
+  list.classList.add("compact-columns");
+  const columns = [document.createElement("div"), document.createElement("div")];
+  columns.forEach((column) => { column.className = "mode-column"; list.append(column); });
   const categories = info.categories || { modes };
   for (const [category, names] of Object.entries(categories)) {
     const group = document.createElement("div");
@@ -76,7 +79,8 @@ function buildMenu(info) {
       row.append(box, document.createTextNode(label(name)));
       group.append(row);
     }
-    list.append(group);
+    const column = ["arithmetic", "geometry", "AFK"].includes(category) ? columns[0] : columns[1];
+    column.append(group);
   }
 }
 

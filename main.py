@@ -70,7 +70,7 @@ MODES = {
     "typing words": typing_words_question,
     "typing code": typing_code_question,
     "typing custom": typing_custom_question,  # the text to practice is typed in above its questions
-    "mental-verbal": mental_verbal_question,
+    "level 1": mental_verbal_question,
 }
 
 # How the mode menu groups them (every mode in exactly one category).
@@ -82,9 +82,9 @@ MATH_CATEGORIES = {
 }
 CATEGORIES = {
     **MATH_CATEGORIES,
+    "AFK": ["level 1"],
     "coding": ["C++", "Python", "PyTorch"],
     "typing": ["typing words", "typing code", "typing custom"],
-    "mental practice": ["mental-verbal"],
 }
 assert sorted(sum(CATEGORIES.values(), [])) == sorted(MODES)
 rich.MATH_MODES.update(*MATH_CATEGORIES.values())  # their equations and variables use the LaTeX font

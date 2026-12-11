@@ -3,6 +3,7 @@ import ctypes
 import ctypes.util
 import random
 import re
+import subprocess
 import sys
 import time
 import tkinter as tk
@@ -196,14 +197,17 @@ class App:
         self.mode_vars = {}
         columns = ttk.Frame(frame, style="Panel.TFrame")
         columns.pack(anchor="w", fill="x")
-        for i, (category, names) in enumerate(self.categories.items()):
-            column = ttk.Frame(columns, style="Panel.TFrame")  # two categories per row, in order
-            column.grid(row=i // 2, column=i % 2, sticky="nw", padx=(0, 40), pady=(0 if i < 2 else 18, 0))
-            ttk.Label(column, text=category.capitalize(), style="Muted.TLabel", font=UI_BOLD).pack(anchor="w",
-                                                                                                    pady=(0, 4))
+        stacks = [ttk.Frame(columns, style="Panel.TFrame"), ttk.Frame(columns, style="Panel.TFrame")]
+        stacks[0].pack(side="left", anchor="nw", padx=(0, 24))
+        stacks[1].pack(side="left", anchor="nw")
+        for category, names in self.categories.items():
+            column = stacks[0] if category in ("arithmetic", "geometry", "AFK") else stacks[1]
+            group = ttk.Frame(column, style="Panel.TFrame")
+            group.pack(anchor="w", pady=0)
+            ttk.Label(group, text=category.capitalize(), style="Muted.TLabel", font=UI_BOLD).pack(anchor="w")
             for name in names:
                 var = tk.BooleanVar(value=name in default_modes)
-                ttk.Checkbutton(column, text=name.capitalize() if name.islower() else name,
+                ttk.Checkbutton(group, text=name.capitalize() if name.islower() else name,
                                 variable=var).pack(anchor="w")
                 self.mode_vars[name] = var
 
@@ -328,6 +332,11 @@ class App:
         elif mode in ("Python", "PyTorch") and self.run_lang != "python":
             self.set_run_lang("python")
         self.set_question_text(self.question.text)
+        if mode == "level 1" and sys.platform == "darwin":
+            # macOS has a built-in speech synthesizer. The focused answer field also accepts
+            # macOS Dictation, so users can dictate without extra Python audio packages.
+            spoken = self.question.text.replace("×", "times").replace("^", " to the power of ")
+            subprocess.Popen(["say", spoken], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.copied_label.configure(text="")
         self.show_rich(self.feedback, "")
         self.show_rich(self.reveal_text, "")
@@ -348,7 +357,9 @@ class App:
             self.code_box.grid_remove()
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
             self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
-            self.tip_label.configure(text="Enter submits · Enter again for the next question")
+            self.tip_label.configure(text=("Enter submits · use macOS Dictation to speak your answer"
+                                           if mode == "level 1" and sys.platform == "darwin"
+                                           else "Enter submits · Enter again for the next question"))
         self.show_settings(getattr(self.question, "settings", None))
         if getattr(self.question, "settings", None) and not all(self.question.settings.values.values()):
             next(iter(self.settings_entries.values())).focus_set()  # nothing to practice yet: fill in the box
