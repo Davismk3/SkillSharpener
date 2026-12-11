@@ -143,13 +143,22 @@ function showQuestion() {
   if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
   else if ((question.mode === "Python" || question.mode === "PyTorch") && runLang !== "python") setRunLang("python");
   setQuestionText(question);
+  $("speechControls").hidden = !question.speech;
+  if (question.speech) {
+    $("keys").hidden = true;
+    if ("speechSynthesis" in window) {
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(question.text.replaceAll("×", "times").replaceAll("^", " to the power of ")));
+    }
+  }
   $("hintBtn").disabled = !question.hint;
   $("revealBtn").hidden = !question.reveal;
   $("submitBtn").disabled = false;
   const wasTyping = document.activeElement === answer;
   useField(question.multiline, CODE_MODES.includes(question.mode));
+  if (question.speech) $("keys").hidden = true;
   answer.classList.toggle("codefont", !!question.code_input); // type code in the code font
-  $("keys").hidden = !!question.timed; // typing practice: just the keyboard
+  $("keys").hidden = !!question.timed || !!question.speech; // typing uses the keyboard; speech uses the mic
   if (question.timed) { // typing: no Submit button; it's scored when you reach the end of the text
     $("submitBtn").hidden = true;
     $("submitTip").textContent = question.finish_at ? "Scored when you reach the end · Enter for the next one" : "";
@@ -165,6 +174,21 @@ function showQuestion() {
   if (empty) $("settings").querySelector("input").focus(); // nothing to practice yet: fill in the box first
   else if (!matchMedia("(pointer: coarse)").matches || wasTyping) answer.focus();
 }
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("listenBtn").addEventListener("click", () => {
+  if (!SpeechRecognition) { $("speechStatus").textContent = "Voice recognition isn't available in this browser. Try Chrome, or type the answer below."; answer.hidden = false; answer.focus(); return; }
+  const recognition = new SpeechRecognition();
+  recognition.lang = navigator.language || "en-US";
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  $("listenBtn").disabled = true;
+  $("speechStatus").textContent = "Listening…";
+  recognition.onresult = (event) => { answer.value = event.results[0][0].transcript; $("speechStatus").textContent = `Heard: “${answer.value}”`; submit(); };
+  recognition.onerror = (event) => { $("speechStatus").textContent = event.error === "not-allowed" ? "Microphone access is blocked. Allow it in browser settings." : "Didn't catch that. Tap to try again."; };
+  recognition.onend = () => { $("listenBtn").disabled = false; };
+  recognition.start();
+});
 
 // ---------- a mode's own settings (typing custom's text, 24's target), shown with its questions ----------
 

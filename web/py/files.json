@@ -1,5 +1,5 @@
 {
- "version": "d6d7cafbf944",
+ "version": "f5978089f97d",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -17,6 +17,7 @@
   "identities.py",
   "linalg.py",
   "main.py",
+  "mental_verbal.py",
   "numeric.py",
   "python_algorithms.py",
   "python_oop.py",

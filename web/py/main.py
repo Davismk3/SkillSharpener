@@ -16,6 +16,7 @@ from cpp_questions import cpp_question
 from python_questions import python_question
 from pytorch_questions import pytorch_question
 from typing_questions import CUSTOM, typing_code_question, typing_custom_question, typing_words_question
+from mental_verbal import mental_verbal_question
 
 def arithmetic_question():
     operations = ["subtraction", "addition", "multiplication", "division", "square", "square root"]
@@ -69,6 +70,7 @@ MODES = {
     "typing words": typing_words_question,
     "typing code": typing_code_question,
     "typing custom": typing_custom_question,  # the text to practice is typed in above its questions
+    "mental-verbal": mental_verbal_question,
 }
 
 # How the mode menu groups them (every mode in exactly one category).
@@ -82,6 +84,7 @@ CATEGORIES = {
     **MATH_CATEGORIES,
     "coding": ["C++", "Python", "PyTorch"],
     "typing": ["typing words", "typing code", "typing custom"],
+    "mental practice": ["mental-verbal"],
 }
 assert sorted(sum(CATEGORIES.values(), [])) == sorted(MODES)
 rich.MATH_MODES.update(*MATH_CATEGORIES.values())  # their equations and variables use the LaTeX font

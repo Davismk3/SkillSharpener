@@ -23,6 +23,7 @@ def describe(mode):
     return json.dumps({"mode": mode, "text": current.text, "hint": current.hint,
                        "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
+                       "speech": mode == "mental-verbal",
                        "rich": parse(current.text, lang_for(mode), is_math(mode)),
                        "needs_torch": getattr(current, "needs_torch", False),
                        "settings": settings.describe() if settings else None,
