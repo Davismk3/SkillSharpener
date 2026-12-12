@@ -14,7 +14,7 @@ from geometry import geometry_question
 from trigonometry import trigonometry_question
 from cpp_questions import cpp_question
 from python_questions import python_question
-from pytorch_questions import pytorch_question
+from pytorch_questions import machine_learning_question, pytorch_question
 from typing_questions import CUSTOM, typing_code_question, typing_custom_question, typing_words_question
 from mental_verbal import mental_verbal_question
 
@@ -66,7 +66,8 @@ MODES = {
     "PDEs": pdes_question,
     "C++": cpp_question,
     "Python": python_question,
-    "PyTorch": pytorch_question,
+    "PyTorch": pytorch_question,                 # quick syntax: one line of PyTorch
+    "machine learning": machine_learning_question,  # build and train models (your code is run)
     "typing words": typing_words_question,
     "typing code": typing_code_question,
     "typing custom": typing_custom_question,  # the text to practice is typed in above its questions
@@ -83,7 +84,7 @@ MATH_CATEGORIES = {
 CATEGORIES = {
     **MATH_CATEGORIES,
     "AFK": ["level 1"],
-    "coding": ["C++", "Python", "PyTorch"],
+    "coding": ["C++", "Python", "PyTorch", "machine learning"],
     "typing": ["typing words", "typing code", "typing custom"],
 }
 assert sorted(sum(CATEGORIES.values(), [])) == sorted(MODES)
@@ -93,7 +94,7 @@ rich.MATH_MODES.update(*MATH_CATEGORIES.values())  # their equations and variabl
 MODE_SETTINGS = {"typing custom": CUSTOM, "24": GAME_SETTINGS}
 
 # ["arithmetic", "combinatorics", "24", "algebra", "linear algebra", "geometry", "trigonometry", "calculus derivatives",
-#  "calculus integration", "vector calculus", "ODEs", "PDEs", "C++", "Python", "PyTorch", "typing words", "typing code", "typing custom"]
+#  "calculus integration", "vector calculus", "ODEs", "PDEs", "C++", "Python", "PyTorch", "machine learning", "typing words", "typing code", "typing custom"]
 # These start ticked in the window's menu (and are the modes used with --terminal).
 DEFAULT_MODES = ["arithmetic", "calculus integration"]
 

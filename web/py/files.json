@@ -1,5 +1,5 @@
 {
- "version": "9b703c53a1d8",
+ "version": "2b4221fd5fcb",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -25,6 +25,7 @@
   "pytorch_modules.py",
   "pytorch_questions.py",
   "pytorch_scripts.py",
+  "pytorch_syntax.py",
   "question.py",
   "rich.py",
   "runner.py",

@@ -344,7 +344,7 @@ class App:
         self.mode_label.configure(text=mode.upper())
         if mode == "C++" and self.run_lang != "cpp":  # the code runner follows the question's language
             self.set_run_lang("cpp")
-        elif mode in ("Python", "PyTorch") and self.run_lang != "python":
+        elif mode in ("Python", "PyTorch", "machine learning") and self.run_lang != "python":
             self.set_run_lang("python")
         self.set_question_text(self.question.text)
         self.copied_label.configure(text="")

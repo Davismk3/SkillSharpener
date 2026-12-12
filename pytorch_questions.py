@@ -1,5 +1,12 @@
-"""PyTorch mode: randomized shape drills (transpose, permute, view, einsum, broadcasting, ...), find the bug,
-write a few lines (checked for the key pieces), and general knowledge.
+"""Two modes.
+
+PyTorch: quick syntax. One line of PyTorch for a small task (pytorch_syntax.py: stack, cat, randint, view, ...),
+randomized shape drills (transpose, permute, view, einsum, broadcasting, ...), autograd values, and short
+questions.
+
+Machine learning: building and training models. Whole training scripts and from-scratch models that are run and
+checked (pytorch_scripts.py: XOR, mapping A to B, regressions, ...), nn.Module classes (pytorch_modules.py), loss
+functions, physics losses, a few lines of a training setup, and finding the bug.
 
 PyTorch itself isn't needed: shapes are computed here with PyTorch's rules."""
 import math
@@ -9,6 +16,7 @@ import re
 from coding import bug_question, pattern_code_question, pick, short_question
 from rich import code_block
 from pytorch_modules import module_question
+from pytorch_syntax import one_liner_question
 from pytorch_scripts import LOSSES, PHYSICS, SCRATCH, TRAIN
 from question import CORRECT, INCORRECT, RETRY, Question, ask_in_terminal
 
@@ -728,21 +736,28 @@ KNOWLEDGE = CONCEPTS + [
 # ---------- mode entry point ----------
 
 def pytorch_question():
-    kind = random.choices(["shape", "grad", "bug", "write", "module", "concept", "train", "scratch", "loss", "physics"],
-                          weights=[5, 1, 3, 3, 4, 3, 3, 2, 2, 3])[0]
-    if kind in ("train", "scratch", "loss", "physics"):  # long questions that run the answer (pytorch_scripts.py)
-        return pick({"train": TRAIN, "scratch": SCRATCH, "loss": LOSSES, "physics": PHYSICS}[kind])
-    if kind == "module":
-        return module_question()
+    """Quick PyTorch syntax: mostly one-liners that are run and checked."""
+    kind = random.choices(["one line", "shape", "grad", "concept"], weights=[8, 3, 1, 1])[0]
+    if kind == "one line":
+        return one_liner_question()
     if kind == "shape":
         return pick(SHAPES)
     if kind == "grad":
         return grad_question()
+    return pick(KNOWLEDGE)
+
+
+def machine_learning_question():
+    """Building and training models: most of these run your code and check what it learned."""
+    kind = random.choices(["train", "scratch", "module", "loss", "physics", "write", "bug"],
+                          weights=[4, 3, 4, 2, 2, 2, 2])[0]
+    if kind in ("train", "scratch", "loss", "physics"):  # long questions that run the answer (pytorch_scripts.py)
+        return pick({"train": TRAIN, "scratch": SCRATCH, "loss": LOSSES, "physics": PHYSICS}[kind])
+    if kind == "module":
+        return module_question()
     if kind == "bug":
         return bug()
-    if kind == "write":
-        return pick(WRITE)
-    return pick(KNOWLEDGE)
+    return pick(WRITE)
 
 
 def pytorch_mode():

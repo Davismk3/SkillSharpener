@@ -474,6 +474,58 @@ print((model(X) > 0).int().flatten())   # tensor([0, 1, 1, 0], dtype=torch.int32
         require=TRAINS)
 
 
+def map_question():
+    """Learn an arbitrary mapping: given rows of A, produce the matching rows of B."""
+    n, d_in, d_out = random.randint(4, 6), random.randint(2, 3), random.randint(1, 2)
+    rows = random.sample([[a, b, c][:d_in] for a in range(-2, 3) for b in range(-2, 3) for c in range(-2, 3)], n)
+    A = [[float(v) for v in row] for row in rows]
+    B = [[round(random.uniform(-1, 1), 1) for _ in range(d_out)] for _ in range(n)]
+
+    def check(ns, given, torch):
+        model, problem = get_model(ns, torch)
+        if problem:
+            return problem
+        with torch.no_grad():
+            pred = model(torch.tensor(A))
+        if tuple(pred.shape) != (n, d_out):
+            return f"model(A) should have shape {(n, d_out)}, but it has {tuple(pred.shape)}"
+        err = float((pred - torch.tensor(B)).abs().max())
+        if err > 0.05:
+            return (f"after training, model(A) is up to {err:.3f} away from B; it must be within 0.05 everywhere. "
+                    "Train longer or use a wider hidden layer.")
+        return "ok", f"largest error: {err:.4f}"
+
+    def rows_text(m):
+        return "[" + ",\n     ".join("[" + ", ".join(f"{v:g}" for v in row) + "]" for row in m) + "]"
+    return torch_code_question(
+        f"Train `model` to map each row of `A` to the same row of `B`:\n"
+        + code_block(f"A = {rows_text(A)}\nB = {rows_text(B)}", "python")
+        + f"\n`model(A)` (A as a float tensor, shape `({n}, {d_in})`) must come within 0.05 of `B` (shape "
+          f"`({n}, {d_out})`) in every entry.",
+        check,
+        f'''
+import torch                      # tensors and autograd
+import torch.nn as nn             # layers
+
+A = torch.tensor({[[v for v in row] for row in A]})   # ({n}, {d_in}) inputs
+B = torch.tensor({B})   # ({n}, {d_out}) targets
+
+# B isn't a linear function of A, so give the model a hidden layer to bend with
+model = nn.Sequential(nn.Linear({d_in}, 32), nn.Tanh(), nn.Linear(32, {d_out}))
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+
+for step in range(2000):          # full batch: all {n} rows every step
+    optimizer.zero_grad()         # clear old gradients
+    loss = ((model(A) - B) ** 2).mean()   # mean squared error
+    loss.backward()               # gradients for every weight
+    optimizer.step()              # update
+''',
+        "With only a few points, a small network can fit any mapping: the hidden layer's nonlinearity lets it bend "
+        "away from a straight line. (On real data, fitting the training rows this exactly would be overfitting.)",
+        "nn.Sequential(nn.Linear(d_in, 32), nn.Tanh(), nn.Linear(32, d_out)), MSE loss, Adam(lr=0.01), ~2000 steps.",
+        require=TRAINS)
+
+
 def clusters_setup(torch):
     centers = [(0.0, 2.0), (-2.0, -1.0), (2.0, -1.0)]
     points, labels = [], []
@@ -1374,7 +1426,7 @@ for epoch in range(10):                             # 10 passes over the 200 tri
 
 
 
-TRAIN = [sin_question, square_question, product_question, line_question, loader_question, xor_question,
+TRAIN = [sin_question, square_question, product_question, line_question, loader_question, xor_question, map_question,
          clusters_question, decay_question, spring_question]
 LOSSES = [mse_question, huber_question, bce_question, cross_entropy_question, weighted_question, l2_question,
           cosine_question, hinge_question, kl_question]

@@ -146,7 +146,7 @@ function showQuestion() {
   $("modeLabel").textContent = question.mode;
   showSettings();
   if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
-  else if ((question.mode === "Python" || question.mode === "PyTorch") && runLang !== "python") setRunLang("python");
+  else if (["Python", "PyTorch", "machine learning"].includes(question.mode) && runLang !== "python") setRunLang("python");
   setQuestionText(question);
   $("speechControls").hidden = !question.speech;
   stopAfk();
@@ -564,7 +564,7 @@ const rememberCaret = () => { caret = [answer.selectionStart, answer.selectionEn
 for (const field of [$("answer"), $("codeAnswer")]) {
   ["keyup", "click", "input", "select", "blur"].forEach((e) => field.addEventListener(e, rememberCaret));
 }
-const CODE_MODES = ["C++", "Python", "PyTorch"];
+const CODE_MODES = ["C++", "Python", "PyTorch", "machine learning"];
 
 function useField(multiline, codeKeys) {
   answer = multiline ? $("codeAnswer") : $("answer");
