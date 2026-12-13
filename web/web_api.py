@@ -4,7 +4,7 @@ import random
 import traceback
 
 from identities import reference
-from main import CATEGORIES, DEFAULT_MODES, MODE_SETTINGS, MODES
+from main import CATEGORIES, DEFAULT_MODES, MATH_CATEGORIES, MODE_SETTINGS, MODES
 from question import retry_feedback
 from rich import is_math, lang_for, parse
 
@@ -25,11 +25,14 @@ def describe(mode):
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
                        "speech": getattr(current, "speech", False),  # AFK: read aloud, answered out loud
                        "spoken": getattr(current, "spoken", None),
-                       "rich": parse(current.text, lang_for(mode), is_math(mode)),
+                       "math": mode in {name for names in MATH_CATEGORIES.values() for name in names}
+                               or mode == "Mental Math",
+                       "rich": parse(current.text, lang_for(mode), is_math(mode), mode == "Einstein Summation"),
                        "needs_torch": getattr(current, "needs_torch", False),
                        "settings": settings.describe() if settings else None,
                        "finish_at": getattr(current, "finish_at", None),  # typing: score at this many characters
-                       "reveal": parse(current.reveal, lang_for(mode), is_math(mode)) if getattr(current, "reveal", None) else None})
+                       "reveal": parse(current.reveal, lang_for(mode), is_math(mode), mode == "Einstein Summation")
+                                 if getattr(current, "reveal", None) else None})
 
 
 def make(mode):
@@ -72,7 +75,8 @@ def grade(response, seconds=None):
     from mental_verbal import spoken_text
     return json.dumps({"status": status, "message": shown, "retryable": retryable,
                        "spoken": spoken_text(message) if getattr(current, "speech", False) else None,
-                       "rich": parse(shown, lang_for(current_mode), is_math(current_mode))})
+                       "rich": parse(shown, lang_for(current_mode), is_math(current_mode),
+                                     current_mode == "Einstein Summation")})
 
 
 # ---------- code runner (next to the scratch paper) ----------

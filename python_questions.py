@@ -284,6 +284,70 @@ def write_invert():
         "Dict comprehension over d.items().")
 
 
+def write_unique_chars():
+    return python_code_question(
+        "Given a string `text`, set `chars` to a sorted list of its unique characters.",
+        [{"text": "banana"}, {"text": "C++ and Python"}, {"text": ""}],
+        lambda ns, c: ns.get("chars") == sorted(set(c["text"])),
+        "chars = sorted(set(text))",
+        "Convert to a set to remove duplicates, then sort the result.",
+        require=[(r"\bsorted\s*\(", "Sort the unique characters with sorted(...)."),
+                 (r"\bset\s*\(", "Use set(...) to remove duplicate characters.")])
+
+
+def write_char_to_index():
+    return python_code_question(
+        "Given a sorted list of unique characters `chars`, create `String_To_Int_Map`, a dictionary mapping each "
+        "character to its zero-based index in `chars`.",
+        [{"chars": ["a", "b", "n"]}, {"chars": [" ", "+", "C", "P", "y"]}, {"chars": []}],
+        lambda ns, c: ns.get("String_To_Int_Map") == {ch: i for i, ch in enumerate(c["chars"])},
+        "String_To_Int_Map = {ch: i for i, ch in enumerate(chars)}",
+        "Use a dict comprehension over enumerate(chars), which yields each (index, character) pair.",
+        require=[(r"\{[^{}]*\bfor\b[^{}]*\benumerate\s*\(",
+                  "Build the dictionary with a comprehension using enumerate(chars).")])
+
+
+def write_index_to_char():
+    return python_code_question(
+        "Given a sorted list of unique characters `chars`, create `Int_To_String_Map`, a dictionary mapping each "
+        "zero-based index to its character.",
+        [{"chars": ["a", "b", "n"]}, {"chars": [" ", "+", "C", "P", "y"]}, {"chars": []}],
+        lambda ns, c: ns.get("Int_To_String_Map") == {i: ch for i, ch in enumerate(c["chars"])},
+        "Int_To_String_Map = {i: ch for i, ch in enumerate(chars)}",
+        "Swap the key and value in the dict comprehension: index first, character second.",
+        require=[(r"\{[^{}]*\bfor\b[^{}]*\benumerate\s*\(",
+                  "Build the dictionary with a comprehension using enumerate(chars).")])
+
+
+def write_encode():
+    return python_code_question(
+        "Given `String_To_Int_Map`, set `encode` to a function that takes a string and returns a list of the "
+        "mapped integer for each character, in order.",
+        [{"String_To_Int_Map": {"a": 0, "b": 1, "n": 2}},
+         {"String_To_Int_Map": {" ": 0, "+": 1, "C": 2, "P": 3, "y": 4}}],
+        lambda ns, c: all(ns["encode"](s) == [c["String_To_Int_Map"][ch] for ch in s]
+                          for s in ("", *c["String_To_Int_Map"], "".join(c["String_To_Int_Map"]))),
+        "encode = lambda s: [String_To_Int_Map[ch] for ch in s]",
+        "The list comprehension goes inside the lambda: [expression for item in sequence].",
+        require=[(r"\[[^\[\]]*\bfor\b[^\[\]]*\bin\s+s\b",
+                  "Return a list comprehension that loops over the input string s.")])
+
+
+def write_decode():
+    return python_code_question(
+        "Given `Int_To_String_Map`, set `decode` to a function that takes a list of integers and returns the "
+        "corresponding string in the same order.",
+        [{"Int_To_String_Map": {0: "a", 1: "b", 2: "n"}},
+         {"Int_To_String_Map": {0: " ", 1: "+", 2: "C", 3: "P", 4: "y"}}],
+        lambda ns, c: all(ns["decode"](xs) == "".join(c["Int_To_String_Map"][i] for i in xs)
+                          for xs in ([], list(c["Int_To_String_Map"]), list(c["Int_To_String_Map"])[::-1])),
+        "decode = lambda values: ''.join([Int_To_String_Map[i] for i in values])",
+        "Map each integer to a character with a list comprehension, then join the characters into one string.",
+        require=[(r"\[[^\[\]]*\bfor\b[^\[\]]*\bin\s+values\b",
+                  "Use a list comprehension over the input integers."),
+                 (r"\.join\s*\(", "Join the characters into one string with ''.join(...).")])
+
+
 def write_fib():
     return python_code_question(
         "Write `fib(n)` returning a list of the first `n` Fibonacci numbers: `fib(6)` -> `[0, 1, 1, 2, 3, 5]`.",
@@ -372,7 +436,8 @@ def check_twice(twice):
 
 WRITE = [write_reverse_words, write_word_counts, write_even_squares, write_merge_dicts, write_flatten,
          write_palindrome, write_sort_by_age, write_dedupe, write_argmax, write_invert, write_fib, write_chunks,
-         write_zip_dict, write_transpose, write_sort_key, write_count_vowels, write_running_total, write_decorator]
+         write_zip_dict, write_transpose, write_sort_key, write_count_vowels, write_running_total, write_decorator,
+         write_unique_chars, write_char_to_index, write_index_to_char, write_encode, write_decode]
 
 
 # ---------- what does this print? (answers come from running the code) ----------
@@ -643,7 +708,71 @@ CONCEPTS = [
             require=[(r"pow\s*\(\s*\*\s*args\s*\)", "Unpack it into the call: pow(*args).")]),
 ]
 
-KNOWLEDGE = CONCEPTS + [
+FILE_IO_QUESTIONS = [
+    lambda: pattern_code_question(
+        "Given csv_path as a path to a CSV file, load it with pandas, set score_column to its score column, "
+        "and set fourth_row to the fourth data row.",
+        [(r"import pandas as pd", "Import pandas as pd."),
+         (r"pd.read_csv\(csv_path\)", "Read the file with pd.read_csv(csv_path)."),
+         (r'df\["score"\]', "Select the score column with df[\"score\"]."),
+         (r"fourth_row = df.iloc\[3\]", "Select the fourth data row by position with df.iloc[3].")],
+        """import pandas as pd
+
+df = pd.read_csv(csv_path)
+score_column = df["score"]
+fourth_row = df.iloc[3]""",
+        hint="Pandas uses df[column_name] for a column and iloc with zero-based positions for rows."),
+    lambda: pattern_code_question(
+        "Given csv_path and row_index, read one CSV file and set value to the score cell in that zero-based row position.",
+        [(r"import pandas as pd", "Import pandas as pd."),
+         (r"pd.read_csv\(csv_path\)", "Read the file with pd.read_csv(csv_path)."),
+         (r"df.iloc\[row_index\]", "Select by the requested zero-based row with iloc."),
+         (r'\["score"\]', "Select the score column.")],
+        """import pandas as pd
+
+df = pd.read_csv(csv_path)
+value = df.iloc[row_index]["score"]""",
+        hint="Use df.iloc[row_index] for a row position, then select its score column."),
+    lambda: pattern_code_question(
+        "Use pathlib and pandas to load each CSV in directory, then print its filename and number of rows.",
+        [(r"from pathlib import Path", "Import Path from pathlib."),
+         (r"import pandas as pd", "Import pandas as pd."),
+         (r"directory = Path\(", "Represent the folder with Path(...)."),
+         (r"for csv_file in directory.glob\(", "Loop over CSV paths with directory.glob(...)."),
+         (r"\*\.csv", "Match CSV files with the *.csv glob."),
+         (r"pd.read_csv\(csv_file\)", "Read each matched file with pd.read_csv(csv_file)."),
+         (r"csv_file.name", "Use csv_file.name for the filename."),
+         (r"len\(df\)", "Use len(df) for the number of rows.")],
+        """from pathlib import Path
+import pandas as pd
+
+directory = Path("/path/to/your/folder")
+
+for csv_file in directory.glob("*.csv"):
+    df = pd.read_csv(csv_file)
+    print(f"Loaded {csv_file.name} with {len(df)} rows")""",
+        hint="Path.glob('*.csv') yields matching file paths; read each one inside the loop."),
+    lambda: pattern_code_question(
+        "Given directory, load every CSV and append all values from its score column to one list named scores.",
+        [(r"from pathlib import Path", "Use pathlib.Path for the directory."),
+         (r"import pandas as pd", "Import pandas as pd."),
+         (r"scores = \[\]", "Start with an empty scores list."),
+         (r"directory.glob\(", "Iterate through files with directory.glob(...)."),
+         (r"\*\.csv", "Match CSV files with the *.csv glob."),
+         (r"pd.read_csv\(csv_file\)", "Read each CSV with pandas."),
+         (r"scores.extend\(", "Append each file's column values to scores."),
+         (r'df\["score"\]', "Select the score column.")],
+        """from pathlib import Path
+import pandas as pd
+
+scores = []
+for csv_file in directory.glob("*.csv"):
+    df = pd.read_csv(csv_file)
+    scores.extend(df["score"].tolist())""",
+        hint="Initialize a list before the loop; use extend to append all values from each file's column."),
+]
+
+KNOWLEDGE = CONCEPTS + FILE_IO_QUESTIONS + [
     s(code_block("def f(*args, **kwargs): ...") + "\nWhat type is `args`? And `kwargs`? (answer like: list, set)", ["tuple, dict", "tuple dict"],
       "*args collects extra positional arguments into a tuple, **kwargs collects extra keyword arguments into a dict."),
     s("What does `lambda x, y: x + y` create? (one word)", ["function", "a function", "an anonymous function", "anonymous function"],

@@ -102,6 +102,21 @@
   .question.small { font-size: 16px; line-height: 24px; }
   .aligned { font-family: var(--mono); } /* matrix rows: columns must line up */
   .question .choice { font-size: 0.5em; line-height: 1.5; } /* multiple-choice options: half the question size */
+  .question-scratch { margin-top: 16px; }
+  .question-scratch label { display: block; color: var(--text); margin-bottom: 6px; }
+  .question-scratch textarea { display: block; width: 100%; min-height: 90px; resize: vertical; padding: 10px;
+    font: 15px/1.5 var(--mono); background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+  .question-scratch textarea:focus { outline: none; border-color: var(--accent); }
+  .answer-wrap { position: relative; }
+  .answer-wrap.typeset #answer { color: transparent; caret-color: var(--text); }
+  .answer-wrap.typeset #answer::placeholder { color: var(--muted); }
+  .index-preview[hidden] { display: none; }
+  .index-preview { position: absolute; inset: 0; display: block; padding: 10px 14px;
+    margin: 0; min-height: 0; overflow: hidden; white-space: pre; pointer-events: none; color: var(--text);
+    font: 24px var(--ui); }
+  .index-preview .index-base { font-style: italic; }
+  .index-preview .index-sub { display: inline-block; position: relative; top: 0.125em; line-height: 1; }
+  .math .compact-index { vertical-align: -0.125em !important; }
 
   /* math: the LaTeX font in a box, like inline code */
   .math {
@@ -281,8 +296,11 @@
       <div class="settings row" id="settings" hidden></div>
       <div class="question" id="question"></div>
       <div id="speechControls" class="row" hidden><button id="listenBtn" class="accent" type="button">Speak answer</button><span class="muted" id="speechStatus">Question will be read aloud.</span></div>
-      <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-             enterkeyhint="go" placeholder="answer" aria-label="Answer">
+      <div id="answerWrap" class="answer-wrap">
+        <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+               enterkeyhint="go" placeholder="answer" aria-label="Answer">
+        <div id="answerIndexPreview" class="index-preview" hidden aria-hidden="true"></div>
+      </div>
       <textarea id="codeAnswer" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                 placeholder="code" aria-label="Code answer" hidden></textarea>
       <div class="keys" id="keys"></div>
@@ -296,6 +314,10 @@
       <div class="out" id="feedback"></div>
       <div class="out" id="hint"></div>
       <div class="out" id="reveal"></div>
+      <section id="questionScratchWrap" class="question-scratch" hidden>
+        <label for="questionScratch">Scratch paper <span class="muted">· clears with each question</span></label>
+        <textarea id="questionScratch" rows="4" spellcheck="false" aria-label="Question scratch paper"></textarea>
+      </section>
     </section>
 
     <!-- the side panel: a scrolling column of sections that open and close from their titles -->

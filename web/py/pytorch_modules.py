@@ -144,6 +144,37 @@ MODULES = [
           "        self.emb = nn.Embedding(vocab_size, dim)\n\n    def forward(self, tokens):      # (B, T) ints\n"
           "        return self.emb(tokens).mean(dim=1)   # (B, T, dim) -> (B, dim)",
           "nn.Embedding is a lookup table: integer ids in, rows of a learnable (vocab_size, dim) matrix out."),
+    write("Write `TokenEmbedding(nn.Module)`: `__init__(self, vocab_size, dim)` creates an embedding table; "
+          "`forward(self, token_ids)` takes integer ids of shape `(B, T)` and returns their embeddings, shape `(B, T, dim)`.",
+          [(r"class TokenEmbedding " + MODULE, "class TokenEmbedding(nn.Module)"), SUPER,
+           (r"nn\.Embedding \( vocab_size , dim \)", "nn.Embedding(vocab_size, dim)"),
+           (r"def forward \( self , token_ids \)", "def forward(self, token_ids)"),
+           (r"self\.embedding \( token_ids \)|self\.emb \( token_ids \)", "looking up each token id in the embedding table")],
+          "class TokenEmbedding(nn.Module):\n    def __init__(self, vocab_size, dim):\n        super().__init__()\n"
+          "        self.embedding = nn.Embedding(vocab_size, dim)\n\n    def forward(self, token_ids):\n"
+          "        return self.embedding(token_ids)",
+          "The input contains integer ids, not one-hot vectors. Embedding replaces the last id dimension with `dim`, "
+          "so `(B, T)` becomes `(B, T, dim)`."),
+    write("Write `TokenPositionEmbedding(nn.Module)`: `__init__(self, vocab_size, max_len, dim)` creates separate "
+          "token and position embedding tables. `forward(self, token_ids)` adds the matching position embedding to "
+          "each token embedding. Input `(B, T)` returns `(B, T, dim)`; assume `T <= max_len`.",
+          [(r"class TokenPositionEmbedding " + MODULE, "class TokenPositionEmbedding(nn.Module)"), SUPER,
+           (r"self\.token_embedding = nn\.Embedding \( vocab_size , dim \)", "token embedding table"),
+           (r"self\.position_embedding = nn\.Embedding \( max_len , dim \)", "position embedding table"),
+           (r"def forward \( self , token_ids \)", "def forward(self, token_ids)"),
+           (r"torch\.arange \(", "integer positions 0 through T - 1"),
+           (r"self\.token_embedding \( token_ids \)", "token lookup"),
+           (r"self\.position_embedding \(", "position lookup"),
+           ([r"\+ self\.position_embedding", r"self\.position_embedding \([^\n]*\) \+"], "adding token and position vectors")],
+          "class TokenPositionEmbedding(nn.Module):\n"
+          "    def __init__(self, vocab_size, max_len, dim):\n        super().__init__()\n"
+          "        self.token_embedding = nn.Embedding(vocab_size, dim)\n"
+          "        self.position_embedding = nn.Embedding(max_len, dim)\n\n"
+          "    def forward(self, token_ids):\n        T = token_ids.shape[1]\n"
+          "        positions = torch.arange(T, device=token_ids.device)\n"
+          "        return self.token_embedding(token_ids) + self.position_embedding(positions)",
+          "The token lookup has shape `(B, T, dim)`. Position ids have shape `(T,)`, so their `(T, dim)` "
+          "embeddings broadcast across the batch when added."),
     write("In `__init__`, make `self.block`: `Conv2d` from 3 to 16 channels (3x3 kernel, same spatial size), then `BatchNorm2d`, then ReLU, "
           "with `nn.Sequential`.",
           [(r"nn\.Sequential \(", "nn.Sequential"), (r"nn\.Conv2d \( 3 , 16 , (kernel_size = )?3", "nn.Conv2d(3, 16, kernel_size=3, ...)"),

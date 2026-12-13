@@ -1,5 +1,5 @@
 {
- "version": "2b4221fd5fcb",
+ "version": "acd5acc41180",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -12,6 +12,7 @@
   "cpp_oop.py",
   "cpp_questions.py",
   "diffeq.py",
+  "einstein.py",
   "games.py",
   "geometry.py",
   "identities.py",

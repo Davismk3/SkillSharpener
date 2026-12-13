@@ -131,6 +131,8 @@ class App:
         self.root = root
         self.modes = modes                     # name -> function returning a Question
         self.categories = categories or {"modes": list(modes)}   # menu heading -> its modes
+        self.math_modes = {name for category, names in self.categories.items()
+                           if category in ("Foundations", "Calculus", "Linear Algebra", "Voice", "Games") for name in names}
         self.question = None
         self.answered = False
         self.correct = self.attempted = 0
@@ -212,7 +214,7 @@ class App:
         stacks[0].pack(side="left", anchor="nw", padx=(0, 24))
         stacks[1].pack(side="left", anchor="nw")
         for category, names in self.categories.items():
-            column = stacks[0] if category in ("arithmetic", "geometry", "AFK") else stacks[1]
+            column = stacks[0] if category in ("Foundations", "Programming", "Voice") else stacks[1]
             group = ttk.Frame(column, style="Panel.TFrame")
             group.pack(anchor="w", pady=0)
             ttk.Label(group, text=category.capitalize(), style="Muted.TLabel", font=UI_BOLD).pack(anchor="w")
@@ -287,6 +289,19 @@ class App:
         self.entry.bind("<Return>", self.on_enter)
         self.entry.bind("<Key>", self.note_first_key, add="+")
         self.entry_var.trace_add("write", self.afk_answer_changed)
+        self.index_answer = tk.Text(frame, font=TEXT_BIG, bg=C["field"], fg=C["text"], height=1, wrap="none",
+                                    undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
+                                    highlightthickness=2, highlightbackground=C["field"],
+                                    highlightcolor=C["accent"])
+        index_font_size = abs(tkfont.Font(font=TEXT_BIG).actual("size"))
+        self.index_answer.tag_configure("compact_index", offset=-max(1, round(index_font_size / 8)))
+        self.index_answer.tag_configure("index_marker", elide=True)
+        self.index_answer.bind("<KeyRelease>", self.update_index_answer)
+        self.index_answer.bind("<<Paste>>", lambda _e: self.root.after_idle(self.update_index_answer), add="+")
+        self.index_answer.bind("<<Cut>>", lambda _e: self.root.after_idle(self.update_index_answer), add="+")
+        self.index_answer.bind("<Return>", lambda _e: (self.on_enter(), "break")[1])
+        self.index_answer.grid(row=2, column=0, sticky="ew", ipady=8)
+        self.index_answer.grid_remove()
 
         # Multi-line box for write-the-code questions (shown instead of the entry).
         self.code_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=6, width=1, wrap="none",
@@ -323,6 +338,16 @@ class App:
         self.feedback.grid(row=4, column=0, sticky="new", pady=(18, 0))
         self.reveal_text = self.rich_box(frame)
         self.reveal_text.grid(row=6, column=0, sticky="new", pady=(18, 0))
+        self.question_scratch = ttk.Frame(frame, style="Panel.TFrame")
+        ttk.Label(self.question_scratch, text="Scratch paper · clears with each question",
+                  style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
+        self.question_scratch_text = tk.Text(self.question_scratch, font=MONO, bg=C["field"], fg=C["text"],
+                                             height=4, wrap="word", undo=True, insertbackground=C["text"],
+                                             relief="flat", padx=10, pady=8, highlightthickness=1,
+                                             highlightbackground=C["border"], highlightcolor=C["accent"])
+        self.question_scratch_text.pack(fill="x", expand=True)
+        self.question_scratch.grid(row=7, column=0, sticky="ew", pady=(18, 0))
+        self.question_scratch.grid_remove()
         frame.bind("<Configure>", lambda e: self.hint_label.configure(wraplength=e.width - 60), add="+")
         return frame
 
@@ -347,6 +372,11 @@ class App:
         elif mode in ("Python", "PyTorch", "machine learning") and self.run_lang != "python":
             self.set_run_lang("python")
         self.set_question_text(self.question.text)
+        self.question_scratch_text.delete("1.0", "end")
+        if mode in self.math_modes:
+            self.question_scratch.grid()
+        else:
+            self.question_scratch.grid_remove()
         self.copied_label.configure(text="")
         self.show_rich(self.feedback, "")
         self.show_rich(self.reveal_text, "")
@@ -358,13 +388,21 @@ class App:
             self.reveal_button.pack_forget()
         self.submit_button.configure(text="Submit")
         self.entry.delete(0, "end")
+        self.index_answer.delete("1.0", "end")
         self.code_box.delete("1.0", "end")
         if self.question.multiline:
             self.entry.grid_remove()
+            self.index_answer.grid_remove()
             self.code_box.grid(row=2, column=0, sticky="ew")
             self.tip_label.configure(text="⌘/Ctrl+Enter submits · Enter again for the next question")
+        elif mode == "Einstein Summation":
+            self.entry.grid_remove()
+            self.code_box.grid_remove()
+            self.index_answer.grid(row=2, column=0, sticky="ew", ipady=8)
+            self.tip_label.configure(text="Enter submits · indices i, j, k render as subscripts")
         else:
             self.code_box.grid_remove()
+            self.index_answer.grid_remove()
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
             self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
             self.tip_label.configure(text="Enter submits · Enter again for the next question")
@@ -465,7 +503,7 @@ class App:
         mode = getattr(self, "current_mode", "")
         size = tkfont.Font(font=t.cget("font")).actual("size")
         math_size = round(abs(size) * 1.05)
-        for kind, *rest in rich.parse(text, rich.lang_for(mode), rich.is_math(mode)):
+        for kind, *rest in rich.parse(text, rich.lang_for(mode), rich.is_math(mode), mode == "Einstein Summation"):
             if kind == "code":
                 t.window_create("end", window=self.code_panel(t, *rest), pady=8)
                 t.insert("end", "\n")
@@ -571,7 +609,8 @@ class App:
                 row, x = [], 0
                 if not mono and not text.strip():
                     continue
-            row.append((text, font, x, shift.get(level, 0), mark))
+            lift = max(1, round(size / 8)) if mark == "compact-index" else shift.get(level, 0)
+            row.append((text, font, x, lift, mark))
             x += width
         rows.append(row)
         lifts = [lift for r in rows for _, _, _, lift, mark in r if not mark.startswith("root")]
@@ -849,7 +888,6 @@ class App:
         self.root.after(100, self.poll_voice)
 
     def afk_answer_changed(self, *_):
-        """Without voice.py's listener, macOS Dictation types into the answer box: submit when it pauses."""
         if (not getattr(self.question, "speech", False) or voice.can_listen() or self.answered
                 or not self.entry_var.get().strip()):
             return
@@ -857,6 +895,18 @@ class App:
             self.root.after_cancel(self.afk_submit_job)
         # macOS Dictation inserts its transcript into the focused answer field. Submit once it pauses.
         self.afk_submit_job = self.root.after(1300, self.submit_afk_answer)
+
+    def update_index_answer(self, _event=None):
+        value = self.index_answer.get("1.0", "end-1c")
+        for tag in ("compact_index", "index_marker"):
+            self.index_answer.tag_remove(tag, "1.0", "end")
+        for match in re.finditer(r"((?:epsilon|[A-Za-zδϵε]))_?([ijk]+)", value):
+            if match.group(0)[1:2] == "_":
+                self.index_answer.tag_add("index_marker", f"1.0 + {match.start() + 1} chars",
+                                          f"1.0 + {match.start() + 2} chars")
+            start = match.start(2)
+            end = match.end(2)
+            self.index_answer.tag_add("compact_index", f"1.0 + {start} chars", f"1.0 + {end} chars")
 
     def submit_afk_answer(self):
         self.afk_submit_job = None
@@ -880,11 +930,15 @@ class App:
             self.on_enter()
 
     def answer_widget(self):
+        if self.question and self.current_mode == "Einstein Summation":
+            return self.index_answer
         return self.code_box if self.question and self.question.multiline else self.entry
 
     def get_response(self):
         if self.question and self.question.multiline:
             return self.code_box.get("1.0", "end-1c").rstrip()
+        if self.current_mode == "Einstein Summation":
+            return self.index_answer.get("1.0", "end-1c").strip()
         return self.entry.get().strip()
 
     def code_return(self, _event=None):

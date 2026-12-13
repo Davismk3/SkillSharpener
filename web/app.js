@@ -50,7 +50,8 @@ const CUSTOM = "typing custom"; // practices one text you choose, so All leaves 
 
 function buildMenu(info) {
   modes = info.modes;
-  const renamed = { "math games": "24" }; // modes saved under their old names
+  const renamed = { "math games": "24", "vector calculus": "Vectors & Tensors", "level 1": "Mental Math",
+    "mental-verbal": "Mental Math" }; // modes saved under their old names
   const saved = store.get("modes", info.defaults).map((name) => renamed[name] || name);
   const settings = store.get("settings", {});
   for (const [old, name] of Object.entries(renamed))
@@ -79,7 +80,7 @@ function buildMenu(info) {
       row.append(box, document.createTextNode(label(name)));
       group.append(row);
     }
-    const column = ["arithmetic", "geometry", "AFK"].includes(category) ? columns[0] : columns[1];
+    const column = ["Foundations", "Programming", "Voice"].includes(category) ? columns[0] : columns[1];
     column.append(group);
   }
 }
@@ -148,6 +149,8 @@ function showQuestion() {
   if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
   else if (["Python", "PyTorch", "machine learning"].includes(question.mode) && runLang !== "python") setRunLang("python");
   setQuestionText(question);
+  $("questionScratchWrap").hidden = !question.math;
+  $("questionScratch").value = "";
   $("speechControls").hidden = !question.speech;
   stopAfk();
   if (question.speech) askAloud(question);
@@ -156,6 +159,10 @@ function showQuestion() {
   $("submitBtn").disabled = false;
   const wasTyping = document.activeElement === answer;
   useField(question.multiline, CODE_MODES.includes(question.mode));
+  $("answerWrap").hidden = question.multiline;
+  $("answerWrap").classList.toggle("typeset", question.mode === "Einstein Summation");
+  $("answerIndexPreview").hidden = question.mode !== "Einstein Summation";
+  updateIndexPreview();
   if (question.speech) $("keys").hidden = true;
   answer.classList.toggle("codefont", !!question.code_input); // type code in the code font
   $("keys").hidden = !!question.timed || !!question.speech; // typing uses the keyboard; speech uses the mic
@@ -423,6 +430,7 @@ function mathBox(display, pieces) {
     const piece = document.createElement(italic ? "i" : "span");
     piece.textContent = text;
     if (level) piece.className = level < 0 ? "sub" : level > 1 ? "sup2" : "sup";
+    if (mark === "compact-index") piece.classList.add("compact-index");
     if (mark?.startsWith("root")) piece.className += " " + mark; // "root" or "root tall"
     if (mark?.startsWith("bar")) {
       if (!under) { under = document.createElement("span"); under.className = mark.replace("bar", "under"); box.append(under); }
@@ -529,6 +537,29 @@ function showHint() {
   if (question && question.hint) $("hint").textContent = "Hint: " + question.hint;
 }
 
+function updateIndexPreview() {
+  const box = $("answerIndexPreview");
+  if (!question || question.mode !== "Einstein Summation" || !$("answer").value) {
+    box.textContent = "";
+    return;
+  }
+  box.textContent = "";
+  let pos = 0;
+  const value = $("answer").value;
+  for (const match of value.matchAll(/((?:epsilon|[A-Za-zδϵε]))_?([ijk]+)/gi)) {
+    box.append(document.createTextNode(value.slice(pos, match.index)));
+    const base = document.createElement("span");
+    base.className = "index-base";
+    base.textContent = match[1];
+    const sub = document.createElement("span");
+    sub.className = "index-sub";
+    sub.textContent = match[2];
+    box.append(base, sub);
+    pos = match.index + match[0].length;
+  }
+  box.append(document.createTextNode(value.slice(pos)));
+}
+
 // ---------- timer ----------
 
 function formatTime(seconds) {
@@ -561,6 +592,7 @@ function stopTimer() {
 let caret = null; // where to insert when a key or the selection chip is tapped
 let answer = $("answer"); // the one-line box, or the code box for write-the-code questions
 const rememberCaret = () => { caret = [answer.selectionStart, answer.selectionEnd]; };
+$("answer").addEventListener("input", updateIndexPreview);
 for (const field of [$("answer"), $("codeAnswer")]) {
   ["keyup", "click", "input", "select", "blur"].forEach((e) => field.addEventListener(e, rememberCaret));
 }
@@ -568,6 +600,7 @@ const CODE_MODES = ["C++", "Python", "PyTorch", "machine learning"];
 
 function useField(multiline, codeKeys) {
   answer = multiline ? $("codeAnswer") : $("answer");
+  $("answerWrap").hidden = multiline;
   $("answer").hidden = multiline;
   $("codeAnswer").hidden = !multiline;
   $("submitTip").textContent = multiline ? "⌘/Ctrl+Enter submits · Enter again for the next question"
@@ -588,6 +621,7 @@ function newLine() {
 function insert(text, back = 0) {
   const [a, b] = caret || [answer.value.length, answer.value.length];
   answer.value = answer.value.slice(0, a) + text + answer.value.slice(b);
+  updateIndexPreview();
   const pos = a + text.length - back;
   answer.focus();
   answer.setSelectionRange(pos, pos);
@@ -784,6 +818,7 @@ $("hintBtn").addEventListener("click", showHint);
 $("revealBtn").addEventListener("click", showReveal);
 $("answer").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
 $("answer").addEventListener("input", () => {
+  updateIndexPreview();
   if (!question || !question.timed || answered) return;
   const typed = $("answer").value;
   if (firstKeyAt === null && typed) { firstKeyAt = performance.now(); startTimer(); } // typing: the clock starts now

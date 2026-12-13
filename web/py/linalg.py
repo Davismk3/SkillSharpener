@@ -69,6 +69,22 @@ def transpose_or_trace():
             "Row i of Aᵀ is column i of A.")
 
 
+def transpose_matrix():
+    A = rand_matrix(random.choice([2, 3]), random.choice([2, 3]), -6, 6)
+    return (f"{show_matrix('A', A)}\nAᵀ = ? (as [[row 1], [row 2], ...]): ", to_list(A.T), False,
+            "The transpose swaps rows and columns: (Aᵀ)ᵢⱼ = Aⱼᵢ.")
+
+
+def symmetric_skew_decomposition():
+    size = random.choice([2, 2, 3])
+    A = rand_matrix(size, size, -5, 5)
+    S, K = (A + A.T) / 2, (A - A.T) / 2
+    prompt = (f"{show_matrix('A', A)}\nWrite A = S + K, where S is symmetric and K is antisymmetric.\n"
+              "[S, K] = ? (each matrix as [[row 1], [row 2], ...]): ")
+    answer = [to_list(S), to_list(K)]
+    return prompt, answer, False, "S = (A + Aᵀ)/2 and K = (A - Aᵀ)/2; then Sᵀ = S and Kᵀ = -K."
+
+
 def inverse():
     # keep det small so the inverse has friendly fractions (or none at all)
     A = rand_matrix(2, 2)
@@ -168,7 +184,8 @@ def cross_product():
 
 QUESTION_TYPES = [
     determinant, determinant,  # weighted: the one you asked for comes up most
-    matrix_vector, matrix_multiply, transpose_or_trace,
+    matrix_vector, matrix_multiply, transpose_or_trace, transpose_matrix, transpose_matrix,
+    symmetric_skew_decomposition, symmetric_skew_decomposition,
     inverse, eigenvalues, solve_system, rank,
     dot_product, cross_product, cross_product_basics,
 ]

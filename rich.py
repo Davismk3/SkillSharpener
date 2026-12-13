@@ -127,7 +127,7 @@ PROSE_SHORT = set("""a an as at be by do go if in is it no of on or so to up we 
     has how ice its off one out own row set sit the two yes you all but not use per may let way PIN Sam try by my
     why dry fly""".split())
 SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺ᵀ", "0123456789−+T"))
-MATH_SYMBOLS = set("∇∂∫√×·^_′'∑∞πωθλ±∓≤≥≠→") | set(SUPERSCRIPTS)
+MATH_SYMBOLS = set("∇∂∫√×·^_′'∑∞πωθλδεϵ±∓≤≥≠→") | set(SUPERSCRIPTS)
 MATH_TOKEN = re.compile(r"[A-Za-z]+|\d+(?:\.\d+)?|\s+|.")
 OPERATION = re.compile(r"\d°?\s*[-−+*/=<>×]\s*[-−\d(√]")
 EXPRESSION = re.compile(r"\S\s[-+=<>×/·]\s\S")  # "x^6 - 1": a whole expression, not just a variable
@@ -193,7 +193,7 @@ def _split_top_level(segment):
     return [p.strip() for p in parts + [segment[start:]]]
 
 
-def math_runs(line):
+def math_runs(line, compact_indices=False):
     """One line -> runs: ["plain", text] and ["math", [display, pieces]]. Lines that aren't math come back as
     a single plain run."""
     if not line.strip() or (line.strip().startswith("(") and line.strip().endswith(")")):
@@ -203,12 +203,15 @@ def math_runs(line):
     tokens = [(m.start(), m.group()) for m in MATH_TOKEN.finditer(line)]
     words = [(i, t) for i, t in tokens if t.isalpha()]
 
+    def compact_index(word):
+        return compact_indices and bool(re.fullmatch(r"(?:epsilon|[A-Za-zδϵε])[ijk]+", word, re.IGNORECASE))
+
     def prose_at(k):  # (hints like "(as ...)" don't count)
-        return 0 <= k < len(words) and not any(a <= words[k][0] < b for a, b in hints) and not _word_is_math(words[k][1], line[:words[k][0]],
+        return 0 <= k < len(words) and not compact_index(words[k][1]) and not any(a <= words[k][0] < b for a, b in hints) and not _word_is_math(words[k][1], line[:words[k][0]],
                                                           line[words[k][0] + len(words[k][1]):], False)
     prose = []  # (start, end) of the prose words
     for k, (i, word) in enumerate(words):
-        if any(a <= i < b for a, b in hints):
+        if compact_index(word) or any(a <= i < b for a, b in hints):
             continue
         neighbours = prose_at(k + 1)  # an article comes before a word
         if not _word_is_math(word, line[:i], line[i + len(word):], neighbours):
@@ -242,7 +245,7 @@ def math_runs(line):
         for n, part in enumerate(parts):
             if n:
                 runs.append(["plain", ", "])
-            runs.append(["math", [display or bool(EXPRESSION.search(part)), math_pieces(part)]])
+            runs.append(["math", [display or bool(EXPRESSION.search(part)), math_pieces(part, compact_indices)]])
         pos = end
     if pos < len(line):
         runs.append(["plain", line[pos:]])
@@ -258,7 +261,7 @@ def _closing(text, i):
     return len(text)
 
 
-def math_pieces(text):
+def math_pieces(text, compact_indices=False):
     """Typeset math: [[text, italic, level, mark], ...] with superscripts for ^ (and ², ᵀ), subscripts for _,
     real minus signs and primes, upright function names and italic variables. Square roots are drawn like
     LaTeX's: the √ (mark "root", raised) and a bar over what's under it (mark "bar"; sqrt's parentheses go)."""
@@ -319,8 +322,18 @@ def math_pieces(text):
                     j += 1
                 add("".join(SUPERSCRIPTS[ch] for ch in s[i:j]), False, level + 1)
                 i = j
-            elif c.isascii() and c.isalpha():
+            elif (c.isascii() and c.isalpha()) or c in "δϵε":
+                compact = re.match(r"(epsilon|[A-Za-zδϵε])([ijk]+)(?![A-Za-z])", s[i:], re.IGNORECASE) if compact_indices else None
+                if compact:
+                    add(compact.group(1), True, level)
+                    add(compact.group(2), True, -1, "compact-index")
+                    i += len(compact.group())
+                    continue
                 m = re.match(r"[A-Za-z]+", s[i:])
+                if not m:  # standalone Greek index symbols such as δ or ε
+                    add(c, True, level)
+                    i += 1
+                    continue
                 word = m.group()
                 name = next((f for f in sorted(FUNCTIONS, key=len, reverse=True) if word.startswith(f)), None)
                 if name == "sqrt":
@@ -359,7 +372,7 @@ def math_text(pieces):
     return "".join(p[0] for p in pieces)
 
 
-def parse(text, lang="python", math=False):
+def parse(text, lang="python", math=False, compact_indices=False):
     """Question text -> blocks (JSON-friendly lists):
          ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]] | ["math", [display, pieces]], ...],
                     aligned], ...]]                                                     (one per line)
@@ -390,7 +403,7 @@ def parse(text, lang="python", math=False):
         if not blocks or blocks[-1][0] != "text":
             blocks.append(["text", []])
         if math and "`" not in lines[i]:
-            blocks[-1][1].append([bool(CHOICE_LINE.match(lines[i])), math_runs(lines[i]), False])
+            blocks[-1][1].append([bool(CHOICE_LINE.match(lines[i])), math_runs(lines[i], compact_indices), False])
             i += 1
             continue
         runs = []
