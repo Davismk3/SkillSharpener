@@ -294,7 +294,12 @@ class App:
                                     highlightthickness=2, highlightbackground=C["field"],
                                     highlightcolor=C["accent"])
         index_font_size = abs(tkfont.Font(font=TEXT_BIG).actual("size"))
-        self.index_answer.tag_configure("compact_index", offset=-max(1, round(index_font_size / 8)))
+        self.index_small_font = tkfont.Font(font=TEXT_BIG)
+        self.index_small_font.configure(size=max(8, index_font_size - 4))
+        self.index_answer.tag_configure("compact_index", font=self.index_small_font,
+                                        offset=-max(1, round(index_font_size / 8)))
+        self.index_answer.tag_configure("sup_index", font=self.index_small_font,
+                                        offset=max(1, round(index_font_size * 0.4)))
         self.index_answer.tag_configure("index_marker", elide=True)
         self.index_answer.bind("<KeyRelease>", self.update_index_answer)
         self.index_answer.bind("<<Paste>>", lambda _e: self.root.after_idle(self.update_index_answer), add="+")
@@ -399,7 +404,7 @@ class App:
             self.entry.grid_remove()
             self.code_box.grid_remove()
             self.index_answer.grid(row=2, column=0, sticky="ew", ipady=8)
-            self.tip_label.configure(text="Enter submits · indices i, j, k render as subscripts")
+            self.tip_label.configure(text="Enter submits · lower: _i or Aij · upper: ^i")
         else:
             self.code_box.grid_remove()
             self.index_answer.grid_remove()
@@ -898,15 +903,50 @@ class App:
 
     def update_index_answer(self, _event=None):
         value = self.index_answer.get("1.0", "end-1c")
-        for tag in ("compact_index", "index_marker"):
+        for tag in ("compact_index", "sup_index", "index_marker"):
             self.index_answer.tag_remove(tag, "1.0", "end")
-        for match in re.finditer(r"((?:epsilon|[A-Za-zδϵε]))_?([ijk]+)", value):
-            if match.group(0)[1:2] == "_":
-                self.index_answer.tag_add("index_marker", f"1.0 + {match.start() + 1} chars",
-                                          f"1.0 + {match.start() + 2} chars")
-            start = match.start(2)
-            end = match.end(2)
-            self.index_answer.tag_add("compact_index", f"1.0 + {start} chars", f"1.0 + {end} chars")
+        offset = lambda position: f"1.0 + {position} chars"
+        consumed_until = 0
+        for base in re.finditer(r"epsilon|[A-Za-zδϵε]", value, re.IGNORECASE):
+            if base.start() < consumed_until:
+                continue
+            cursor = base.end()
+            found = False
+            while cursor < len(value) and value[cursor] in "_^":
+                marker_at = cursor
+                marker = value[cursor]
+                cursor += 1
+                braced = cursor < len(value) and value[cursor] == "{"
+                if braced:
+                    cursor += 1
+                match = re.match(r"[ijk0-9]+", value[cursor:], re.IGNORECASE)
+                if not match:
+                    cursor = marker_at
+                    break
+                end = cursor + len(match.group())
+                if braced and end < len(value) and value[end] == "}":
+                    end += 1
+                self.index_answer.tag_add("index_marker", offset(marker_at), offset(marker_at + 1))
+                if braced:
+                    self.index_answer.tag_add("index_marker", offset(marker_at + 1), offset(marker_at + 2))
+                    self.index_answer.tag_add("index_marker", offset(end - 1), offset(end))
+                tag = "sup_index" if marker == "^" else "compact_index"
+                self.index_answer.tag_add(tag, offset(cursor), offset(end - (1 if braced and value[end - 1:end] == "}" else 0)))
+                cursor = end
+                found = True
+            if found:
+                consumed_until = cursor
+                continue
+            direct_sub = re.match(r"[₀-₉ᵢⱼₖ]+", value[cursor:])
+            direct_sup = re.match(r"[⁰¹²³⁴⁵⁶⁷⁸⁹ᶦⁱʲᵏ]+", value[cursor:])
+            if direct_sub or direct_sup:
+                consumed_until = cursor + len((direct_sub or direct_sup).group())
+                continue  # Unicode index characters are already typeset.
+            compact = re.match(r"[ijk]+(?![A-Za-z])", value[cursor:], re.IGNORECASE)
+            if compact:
+                end = cursor + len(compact.group())
+                self.index_answer.tag_add("compact_index", offset(cursor), offset(end))
+                consumed_until = end
 
     def submit_afk_answer(self):
         self.afk_submit_job = None

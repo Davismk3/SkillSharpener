@@ -257,6 +257,56 @@ def write_sort_by_age():
         "sorted(..., key=function, reverse=True); the key picks what to sort by.")
 
 
+def write_sort_numbers():
+    return python_code_question(
+        "Given a list `nums`, set `result` to a new list containing the numbers in ascending order. Leave `nums` unchanged.",
+        [{"nums": [5, 1, 4, 1, -2]}, {"nums": []}, {"nums": [7]}],
+        lambda ns, c: ns.get("result") == sorted(c["nums"]) and ns.get("nums") == c["nums"],
+        "result = sorted(nums)",
+        "sorted(...) returns a new sorted list; list.sort() changes the original list.")
+
+
+def write_count_duplicates():
+    return python_code_question(
+        "Given a list `nums`, set `duplicate_count` to the number of extra occurrences beyond the first.\n"
+        "For example, `[4, 4, 4, 2, 2]` has 3 duplicate occurrences.",
+        [{"nums": [4, 4, 4, 2, 2]}, {"nums": [1, 2, 3]}, {"nums": []}],
+        lambda ns, c: ns.get("duplicate_count") == len(c["nums"]) - len(set(c["nums"])),
+        "duplicate_count = len(nums) - len(set(nums))",
+        "A set keeps one copy of each distinct value.")
+
+
+def write_rotate_right():
+    return python_code_question(
+        "Given a list `xs` and non-negative integer `k`, set `result` to a new list rotated right by `k` places.",
+        [{"xs": [1, 2, 3, 4, 5], "k": 2}, {"xs": [1, 2], "k": 5}, {"xs": [1, 2], "k": 0},
+         {"xs": [], "k": 3}],
+        lambda ns, c: ns.get("result") == (c["xs"][-(c["k"] % len(c["xs"])):] +
+                                            c["xs"][:-(c["k"] % len(c["xs"]))]
+                                            if c["xs"] else []),
+        "result = xs[-(k % len(xs)):] + xs[:-(k % len(xs))] if xs else []",
+        "Reduce k modulo the list length; handle the empty list before taking a modulo.")
+
+
+def write_first_duplicate():
+    return python_code_question(
+        "Given a list `xs`, set `first_duplicate` to the first value encountered for a second time, or `None` if there isn't one.",
+        [{"xs": [3, 1, 4, 1, 3]}, {"xs": [2, 1, 3]}, {"xs": []}],
+        lambda ns, c: ns.get("first_duplicate") == next(
+            (x for i, x in enumerate(c["xs"]) if x in c["xs"][:i]), None),
+        "seen = set()\nfirst_duplicate = None\nfor x in xs:\n    if x in seen:\n        first_duplicate = x\n        break\n    seen.add(x)",
+        "Keep a set of values already seen, and stop at the first repeat.")
+
+
+def write_common_unique():
+    return python_code_question(
+        "Given lists `a` and `b`, set `common` to the distinct values they share, in the order they first appear in `a`.",
+        [{"a": [3, 1, 2, 3, 4], "b": [4, 3, 3, 5]}, {"a": [1, 2], "b": []}],
+        lambda ns, c: ns.get("common") == list(dict.fromkeys(x for x in c["a"] if x in c["b"])),
+        "b_set = set(b)\nseen = set()\ncommon = []\nfor x in a:\n    if x in b_set and x not in seen:\n        common.append(x)\n        seen.add(x)",
+        "Use a set for quick membership checks, plus a list to keep the requested order.")
+
+
 def write_dedupe():
     return python_code_question(
         "Given a list `xs`, set `result` to `xs` with duplicates removed, keeping the first occurrence order.",
@@ -435,7 +485,8 @@ def check_twice(twice):
 
 
 WRITE = [write_reverse_words, write_word_counts, write_even_squares, write_merge_dicts, write_flatten,
-         write_palindrome, write_sort_by_age, write_dedupe, write_argmax, write_invert, write_fib, write_chunks,
+         write_palindrome, write_sort_by_age, write_sort_numbers, write_count_duplicates, write_rotate_right,
+         write_first_duplicate, write_common_unique, write_dedupe, write_argmax, write_invert, write_fib, write_chunks,
          write_zip_dict, write_transpose, write_sort_key, write_count_vowels, write_running_total, write_decorator,
          write_unique_chars, write_char_to_index, write_index_to_char, write_encode, write_decode]
 
@@ -784,7 +835,7 @@ KNOWLEDGE = CONCEPTS + FILE_IO_QUESTIONS + [
 # ---------- mode entry point ----------
 
 def python_question():
-    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 3, 3, 3, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 5, 3, 3, 3, 3])[0]
     if kind == "classes":
         return pick(python_oop.ALL)  # classes, __init__, inheritance, operator methods, lambdas
     if kind == "algorithm":

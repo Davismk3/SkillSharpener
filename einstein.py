@@ -5,13 +5,25 @@ import re
 from question import Question, result, RETRY
 
 
+_INDEX_TRANSLATION = {ord(char): value for char, value in zip(
+    "₀₁₂₃₄₅₆₇₈₉ᵢⱼₖ", "0123456789ijk")}
+_INDEX_TRANSLATION.update({
+    ord("ᶦ"): "^i", ord("ⁱ"): "^i", ord("ʲ"): "^j", ord("ᵏ"): "^k",
+    ord("ᵀ"): "^t",
+    ord("⁰"): "^0", ord("¹"): "^1", ord("²"): "^2", ord("³"): "^3",
+    ord("⁴"): "^4", ord("⁵"): "^5", ord("⁶"): "^6", ord("⁷"): "^7",
+    ord("⁸"): "^8", ord("⁹"): "^9",
+})
+INDEX_FORMAT = ("Index format: lower `A_ij`, upper `u^i`; "
+                "compact lower indices such as `Aij` also work.")
+
+
 def _normal(text):
-    text = text.lower().replace("\\sum", "sum").replace("∑", "sum").replace("Σ", "sum")
+    text = text.lower().replace("\\sum", "sum").replace("∑", "sum").replace("σ", "sum")
     text = text.replace("δ", "delta").replace("ε", "epsilon").replace("ϵ", "epsilon")
-    text = text.replace("\\cdot", "*").replace("·", "*")
+    text = text.replace("\\cdot", "*").replace("\\,", "").replace("\\;", "").replace("·", "*")
     text = text.replace("\\left", "").replace("\\right", "")
-    text = text.translate(str.maketrans("₀₁₂₃₄₅₆₇₈₉ⱼₖ", "0123456789jk"))
-    text = text.replace("ᶦ", "^i").replace("ⁱ", "^i").replace("ᵢ", "i")
+    text = text.translate(_INDEX_TRANSLATION)
     return re.sub(r"[\\{}()\[\]_,\s*]", "", text)
 
 
@@ -23,85 +35,92 @@ def _translation(prompt, expected, variants, hint):
             return RETRY, "Write the equivalent indexed expression."
         return result(_normal(response) in accepted, expected)
 
-    return Question(prompt + "\n= ?: ", grade, hint)
+    return Question(prompt + "\n" + INDEX_FORMAT + "\n= ?: ", grade, hint)
 
 
 def dot_to_sum():
     return _translation(
-        "Write the dot product u · v in Einstein notation. Use a repeated index to indicate the sum.",
-        "ui vi", ["u_i v_i", "uᵢvᵢ", "u_i*v_i"],
-        "The repeated i means multiply matching components and sum over i.")
+        "Write the Euclidean dot product u · v in Einstein notation, using one upper and one lower repeated index.",
+        "u^i v_i", ["u^i*v_i", "uᶦvᵢ"],
+        "The upper i in u and lower i in v mark the contraction; multiply matching components and sum over i.")
 
 
 def dot_to_einstein():
     return _translation(
-        "Write the dot product u · v using Einstein notation. Type compact indices, such as ui vi.",
-        "ui vi", ["u_i*v_i", "uᵢvᵢ"],
-        "A repeated index that appears once in each factor is implicitly summed.")
+        "Write the squared norm of vector u as an Einstein contraction.",
+        "u^i u_i", ["uᶦuᵢ", "u^i*u_i"],
+        "The repeated i is summed; lowering one index gives a scalar.")
 
 
 def mixed_index_dot():
     return _translation(
-        "Write the dot product of contravariant u and covariant v in Einstein notation. Use one upper and one lower index.",
-        "u^i vi", ["u^i v_i", "uᶦvᵢ"],
-        "The matching upper and lower i indicate the contraction; the upper index is written with ^.")
+        "Write the inner product of contravariant vectors u and v using the metric g_ij.",
+        "g_ij u^i v^j", ["g_{ij}u^i v^j", "g_ij*u^i*v^j"],
+        "The metric lowers one vector index; i and j are each contracted once up and once down.")
 
 
 def matvec_to_sum():
     return _translation(
-        "Write the i-th component of y = Ax using Einstein notation. A is n × n; use compact indices like Aij.",
-        "yi = Aij xj", ["y_i=A_ij x_j", "y_i = A_ij*x_j"],
-        "The repeated j means sum over columns; i remains as the output index.")
+        "Write y = Ax in Einstein notation. Treat A as a linear map with components A^i_j and x as x^j.",
+        "y^i = A^i_j x^j", ["yᶦ=Aᶦⱼxʲ", "y^i=A^i_j*x^j"],
+        "The lower j on A contracts with upper j on x; i is the free output index.")
 
 
 def matmul_to_sum():
     return _translation(
-        "Write the (i, j) entry of C = AB in Einstein notation for n × n matrices. Use compact indices like Cij.",
-        "Cij = Aik Bkj", ["C_ij=A_ik B_kj", "C_ij=A_ik*B_kj"],
-        "The shared inner dimension k is summed; i and j remain as the output indices.")
+        "Write matrix multiplication C = AB with mixed indices: A^i_k, B^k_j, and C^i_j.",
+        "C^i_j = A^i_k B^k_j", ["Cᶦⱼ=AᶦₖBᵏⱼ", "C^i_j=A^i_k*B^k_j"],
+        "The upper k on B contracts with lower k on A; i and j stay free.")
 
 
 def outer_product():
     return _translation(
-        "Write the outer product M = u vᵀ in Einstein notation, using compact indices.",
-        "Mij = ui vj", ["M_ij=u_i v_j", "Mij=ui*vj"],
-        "An outer product keeps both indices free: Mij is formed from component ui and component vj.")
+        "Write the outer product M = u vᵀ with one upper and one lower free index.",
+        "M^i_j = u^i v_j", ["Mᶦⱼ=uᶦvⱼ", "M^i_j=u^i*v_j"],
+        "No index repeats, so both i and j remain free in M.")
 
 
 def transpose_entry():
     return _translation(
-        "Write the (i, j) entry of Aᵀ in terms of entries of A, using compact indices.",
-        "(A^T)ij = Aji", ["(Aᵀ)_ij=A_ji", "(AT)ij=Aji", "(A^T)_{ij}=A_{ji}"],
-        "Transposing swaps the two indices: the (i, j) entry becomes Aji.")
+        "Write the mixed-index components of Aᵀ in terms of A.",
+        "(A^T)^i_j = A^j_i", ["(Aᵀ)^i_j=A^j_i", "(A^T)^i_j=A^j_i"],
+        "Transposing swaps the input and output slots.")
 
 
 def frobenius_inner_product():
     return _translation(
-        "Write the Frobenius inner product of matrices A and B in Einstein notation.",
-        "Aij Bij", ["A_ij B_ij", "Aij*Bij", "A_ij*B_ij"],
-        "Both repeated indices are summed, so multiply matching entries and add over i and j.")
+        "Write the Frobenius inner product of mixed-index matrices A and B as a scalar.",
+        "A^i_j B_i^j", ["AᶦⱼBᵢʲ", "A^i_j*B_i^j"],
+        "Both i and j are summed, each appearing once up and once down.")
+
+
+def trace_product():
+    return _translation(
+        "Write tr(AB) as an Einstein sum for mixed-index matrices A and B.",
+        "A^i_j B^j_i", ["AᶦⱼBʲᵢ", "A^i_j*B^j_i"],
+        "The repeated i and j contract the product and give the diagonal sum of AB.")
 
 
 def delta_dot():
     return _translation(
-        "Write the dot product of u and v using the Kronecker delta δij and Einstein notation.",
-        "deltaij ui vj", ["δij ui vj", "δ_ij u_i v_j", "delta_ij*u_i*v_j"],
-        "The Kronecker delta identifies equal indices, reducing δij ui vj to uivi.")
+        "Insert the mixed Kronecker delta into the dot product u^i v_i, without changing its value.",
+        "delta^i_j u^j v_i", ["δ^i_j u^j v_i", "delta^i_j*u^j*v_i"],
+        "The delta replaces its lower j with upper i, so this reduces to u^i v_i.")
 
 
 def delta_contract():
     return _translation(
-        "Simplify δij xj using the Kronecker delta contraction rule. Write the result with compact indices.",
-        "xi", ["x_i", "xᵢ"],
-        "Contracting a Kronecker delta replaces one index with the other: δij xj = xi.")
+        "Simplify δ^i_j x^j using the Kronecker delta contraction rule.",
+        "x^i", ["xᶦ"],
+        "The delta identifies j with i, leaving x^i.")
 
 
 def cross_product_component():
     return _translation(
-        "Write the i-th component of u × v using the alternating tensor εijk and Einstein notation.",
-        "(u × v)_i = epsilon_ijk uj vk",
-        ["(u×v)_i=ε_ijk u_j v_k", "(u x v)_i = epsilon_ijk uj vk"],
-        "The alternating tensor εijk gives the signed permutations in the cross product; j and k are summed.")
+        "Write the i-th component of u × v using the alternating tensor, with all contractions upper/lower.",
+        "(u × v)^i = epsilon^i_jk u^j v^k",
+        ["(u×v)^i=ε^i_jk u^j v^k", "(u x v)^i=epsilon^i_jk u^j v^k"],
+        "The alternating tensor gives signed permutations; j and k are summed and i remains free.")
 
 
 def epsilon_cross_numeric():
@@ -110,7 +129,7 @@ def epsilon_cross_numeric():
     i = random.randrange(3)
     answer = (u[(i + 1) % 3] * v[(i + 2) % 3]
               - u[(i + 2) % 3] * v[(i + 1) % 3])
-    prompt = (f"u = {u}, v = {v}\nUsing (u × v)_i = ε_ijk u_j v_k, calculate component {i + 1} "
+    prompt = (f"u = {u}, v = {v}\nUsing (u × v)^i = ε^i_jk u^j v^k, calculate component {i + 1} "
               f"(indices shown here start at 1).\nvalue = ?: ")
 
     def grade(response):
@@ -126,9 +145,25 @@ def epsilon_cross_numeric():
 
 def trace_to_sum():
     return _translation(
-        "Write the trace of a square matrix A in Einstein notation, using compact indices.",
-        "tr(A) = Aii", ["tr(A)=A_ii", "trace(A)=A_ii"],
-        "The trace adds the diagonal entries, where the row and column index are equal.")
+        "Write the trace of a square mixed-index matrix A in Einstein notation.",
+        "tr(A) = A^i_i", ["tr(A)=Aᶦᵢ", "trace(A)=A^i_i"],
+        "The repeated upper/lower i sums the diagonal entries.")
+
+
+def dummy_index():
+    return Question(
+        "In A^i_k B^k_j = C^i_j, which index is summed (the dummy index)?\nindex = ?: ",
+        lambda response: (RETRY, "Type the repeated index.") if not response.strip()
+        else result(_normal(response) == "k", "k"),
+        "A dummy index appears twice, once upper and once lower; i and j remain free.")
+
+
+def free_indices():
+    return Question(
+        "In y^i = A^i_j x^j, which index remains free on the output? (type its letter)\nindex = ?: ",
+        lambda response: (RETRY, "Type the free index.") if not response.strip()
+        else result(_normal(response) == "i", "i"),
+        "j is summed between A and x; i appears once and labels the output component.")
 
 
 def sum_dot_numeric():
@@ -137,7 +172,7 @@ def sum_dot_numeric():
     v = [random.randint(-5, 5) for _ in range(n)]
     terms = " + ".join(f"({a})({b})" for a, b in zip(u, v))
     answer = sum(a * b for a, b in zip(u, v))
-    prompt = f"In ui vi, the repeated i means add the matching products.\n{terms}\nvalue = ?: "
+    prompt = f"In u^i v_i, the repeated i means add the matching products.\n{terms}\nvalue = ?: "
 
     def grade(response):
         try:
@@ -156,7 +191,7 @@ def matvec_component():
     i = random.randrange(n)
     rows = ", ".join("[" + ", ".join(map(str, row)) + "]" for row in A)
     answer = sum(A[i][j] * x[j] for j in range(n))
-    prompt = (f"A = [{rows}]\nx = {x}\nUsing yi = Aij xj (repeated j means sum), "
+    prompt = (f"A = [{rows}]\nx = {x}\nUsing y^i = A^i_j x^j (repeated j means sum), "
               f"calculate y_{i + 1} (indices shown here start at 1).\ny_{i + 1} = ?: ")
 
     def grade(response):
@@ -179,7 +214,7 @@ def matrix_product_entry():
         return "[" + ", ".join("[" + ", ".join(map(str, row)) + "]" for row in M) + "]"
 
     answer = sum(A[i][k] * B[k][j] for k in range(n))
-    prompt = (f"A = {show(A)}\nB = {show(B)}\nUsing (AB)ij = Aik Bkj (repeated k means sum), "
+    prompt = (f"A = {show(A)}\nB = {show(B)}\nUsing (AB)^i_j = A^i_k B^k_j (repeated k means sum), "
               f"calculate (AB)_{{{i + 1},{j + 1}}}.\nvalue = ?: ")
 
     def grade(response):
@@ -189,13 +224,31 @@ def matrix_product_entry():
             return RETRY, "Enter the resulting integer."
         return result(correct, str(answer))
 
-    return Question(prompt, grade, "Hold i and j fixed. Add Aik Bkj over the two values of k.")
+    return Question(prompt, grade, "Hold i and j fixed. Add A^i_k B^k_j over the two values of k.")
 
 
-QUESTION_TYPES = [dot_to_sum, dot_to_sum, dot_to_einstein, mixed_index_dot, matvec_to_sum, matvec_to_sum,
+def trace_numeric():
+    n = random.choice([2, 3, 4])
+    A = [[random.randint(-5, 5) for _ in range(n)] for _ in range(n)]
+    answer = sum(A[i][i] for i in range(n))
+    rows = ", ".join("[" + ", ".join(map(str, row)) + "]" for row in A)
+    prompt = f"A = [{rows}]\nUsing tr(A) = A^i_i, calculate tr(A).\nvalue = ?: "
+
+    def grade(response):
+        try:
+            correct = int(response.strip()) == answer
+        except ValueError:
+            return RETRY, "Enter the resulting integer."
+        return result(correct, str(answer))
+
+    return Question(prompt, grade, "The repeated i means add the diagonal entries A₁₁, A₂₂, and so on.")
+
+
+QUESTION_TYPES = [dot_to_sum, dot_to_einstein, mixed_index_dot, matvec_to_sum, matvec_to_sum,
                   matmul_to_sum, trace_to_sum, sum_dot_numeric, sum_dot_numeric,
-                  matvec_component, matvec_component, matrix_product_entry, outer_product, transpose_entry, frobenius_inner_product, trace_to_sum,
-                  delta_dot, delta_contract, cross_product_component, epsilon_cross_numeric]
+                  matvec_component, matvec_component, matrix_product_entry, outer_product, transpose_entry,
+                  frobenius_inner_product, trace_product, trace_to_sum, delta_dot, delta_contract,
+                  cross_product_component, epsilon_cross_numeric, trace_numeric, dummy_index, free_indices]
 
 
 def einstein_question():

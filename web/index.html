@@ -115,7 +115,11 @@
     margin: 0; min-height: 0; overflow: hidden; white-space: pre; pointer-events: none; color: var(--text);
     font: 24px var(--ui); }
   .index-preview .index-base { font-style: italic; }
-  .index-preview .index-sub { display: inline-block; position: relative; top: 0.125em; line-height: 1; }
+  .index-preview .index-sub, .index-preview .index-sup {
+    display: inline-block; position: relative; font-size: 0.72em; line-height: 1;
+  }
+  .index-preview .index-sub { top: 0.22em; }
+  .index-preview .index-sup { top: -0.42em; }
   .math .compact-index { vertical-align: -0.125em !important; }
 
   /* math: the LaTeX font in a box, like inline code */

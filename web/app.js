@@ -158,10 +158,12 @@ function showQuestion() {
   $("revealBtn").hidden = !question.reveal;
   $("submitBtn").disabled = false;
   const wasTyping = document.activeElement === answer;
-  useField(question.multiline, CODE_MODES.includes(question.mode));
+  useField(question.multiline, CODE_MODES.includes(question.mode), question.mode === "Einstein Summation");
   $("answerWrap").hidden = question.multiline;
   $("answerWrap").classList.toggle("typeset", question.mode === "Einstein Summation");
   $("answerIndexPreview").hidden = question.mode !== "Einstein Summation";
+  if (question.mode === "Einstein Summation")
+    $("submitTip").textContent = "Enter submits · lower: _i or Aij · upper: ^i";
   updateIndexPreview();
   if (question.speech) $("keys").hidden = true;
   answer.classList.toggle("codefont", !!question.code_input); // type code in the code font
@@ -539,6 +541,7 @@ function showHint() {
 
 function updateIndexPreview() {
   const box = $("answerIndexPreview");
+  box.style.transform = "translateX(" + String(-$("answer").scrollLeft) + "px)";
   if (!question || question.mode !== "Einstein Summation" || !$("answer").value) {
     box.textContent = "";
     return;
@@ -546,16 +549,72 @@ function updateIndexPreview() {
   box.textContent = "";
   let pos = 0;
   const value = $("answer").value;
-  for (const match of value.matchAll(/((?:epsilon|[A-Za-zδϵε]))_?([ijk]+)/gi)) {
-    box.append(document.createTextNode(value.slice(pos, match.index)));
+  let consumedUntil = 0;
+  const bases = /epsilon|[A-Za-zδϵε]/gi;
+  const lowerUnicode = new Map([["₀", "0"], ["₁", "1"], ["₂", "2"], ["₃", "3"], ["₄", "4"],
+    ["₅", "5"], ["₆", "6"], ["₇", "7"], ["₈", "8"], ["₉", "9"], ["ᵢ", "i"], ["ⱼ", "j"], ["ₖ", "k"]]);
+  const upperUnicode = new Map([["⁰", "0"], ["¹", "1"], ["²", "2"], ["³", "3"], ["⁴", "4"],
+    ["⁵", "5"], ["⁶", "6"], ["⁷", "7"], ["⁸", "8"], ["⁹", "9"], ["ᶦ", "i"], ["ⁱ", "i"],
+    ["ʲ", "j"], ["ᵏ", "k"]]);
+  const addIndex = (kind, text) => {
+    if (!text) return;
+    const span = document.createElement("span");
+    span.className = "index-" + kind;
+    span.textContent = text;
+    box.append(span);
+  };
+  for (const baseMatch of value.matchAll(bases)) {
+    if (baseMatch.index < consumedUntil) continue;
+    let cursor = baseMatch.index + baseMatch[0].length;
+    let upper = "", lower = "";
+    let found = false;
+    while (value[cursor] === "^" || value[cursor] === "_") {
+      const marker = value[cursor++];
+      const braced = value[cursor] === "{";
+      if (braced) cursor++;
+      const digits = value.slice(cursor).match(/^[ijk0-9]+/i);
+      if (!digits) {
+        cursor -= 1;
+        break;
+      }
+      const indexText = digits[0];
+      cursor += indexText.length;
+      if (braced && value[cursor] === "}") cursor++;
+      if (marker === "^") upper += indexText;
+      else lower += indexText;
+      found = true;
+    }
+    if (!found) {
+      let directCursor = cursor;
+      while (directCursor < value.length &&
+             (lowerUnicode.has(value[directCursor]) || upperUnicode.has(value[directCursor]))) {
+        const char = value[directCursor++];
+        if (lowerUnicode.has(char)) lower += lowerUnicode.get(char);
+        else upper += upperUnicode.get(char);
+      }
+      if (directCursor > cursor) {
+        cursor = directCursor;
+        found = true;
+      }
+    }
+    if (!found) {
+      const compact = value.slice(cursor).match(/^[ijk]+(?![A-Za-z])/i);
+      if (compact) {
+        lower = compact[0];
+        cursor += compact[0].length;
+        found = true;
+      }
+    }
+    if (!found) continue;
+    box.append(document.createTextNode(value.slice(pos, baseMatch.index)));
     const base = document.createElement("span");
     base.className = "index-base";
-    base.textContent = match[1];
-    const sub = document.createElement("span");
-    sub.className = "index-sub";
-    sub.textContent = match[2];
-    box.append(base, sub);
-    pos = match.index + match[0].length;
+    base.textContent = baseMatch[0];
+    box.append(base);
+    addIndex("sup", upper);
+    addIndex("sub", lower);
+    pos = cursor;
+    consumedUntil = cursor;
   }
   box.append(document.createTextNode(value.slice(pos)));
 }
@@ -593,12 +652,13 @@ let caret = null; // where to insert when a key or the selection chip is tapped
 let answer = $("answer"); // the one-line box, or the code box for write-the-code questions
 const rememberCaret = () => { caret = [answer.selectionStart, answer.selectionEnd]; };
 $("answer").addEventListener("input", updateIndexPreview);
+$("answer").addEventListener("scroll", updateIndexPreview);
 for (const field of [$("answer"), $("codeAnswer")]) {
   ["keyup", "click", "input", "select", "blur"].forEach((e) => field.addEventListener(e, rememberCaret));
 }
 const CODE_MODES = ["C++", "Python", "PyTorch", "machine learning"];
 
-function useField(multiline, codeKeys) {
+function useField(multiline, codeKeys, indexKeys = false) {
   answer = multiline ? $("codeAnswer") : $("answer");
   $("answerWrap").hidden = multiline;
   $("answer").hidden = multiline;
@@ -606,7 +666,7 @@ function useField(multiline, codeKeys) {
   $("submitTip").textContent = multiline ? "⌘/Ctrl+Enter submits · Enter again for the next question"
                                          : "Enter submits · Enter again for the next question";
   caret = null;
-  buildKeys(codeKeys ? CODE_KEYS : MATH_KEYS);
+  buildKeys(codeKeys ? CODE_KEYS : indexKeys ? EINSTEIN_KEYS : MATH_KEYS);
 }
 
 // Enter in the code box keeps the indentation (one level deeper after : or {).
@@ -653,6 +713,12 @@ const MATH_KEYS = [
   ["^", "^"], ["(", "("], [")", ")"], ["[", "["], ["]", "]"], [",", ", "], ["/", "/"], ["*", "*"],
   ["+", " + "], ["-", " - "], ["=", " = "], ["x", "x"], ["y", "y"], ["√", "sqrt()", 1], ["ln", "ln()", 1], ["e^", "e^"],
   ["⌫", backspace],
+];
+const EINSTEIN_KEYS = [
+  ["←", () => moveCaret(-1)], ["→", () => moveCaret(1)],
+  ["_i", "_i"], ["_j", "_j"], ["_k", "_k"], ["^i", "^i"], ["^j", "^j"], ["^k", "^k"],
+  ["i", "i"], ["j", "j"], ["k", "k"], ["δ", "δ"], ["ε", "ε"], ["=", " = "],
+  ["(", "("], [")", ")"], ["*", "*"], ["⌫", backspace],
 ];
 let shownKeys = null;
 function buildKeys(keys) {

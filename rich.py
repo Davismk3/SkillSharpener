@@ -1,7 +1,7 @@
 """Code formatting for question text: VS Code-style code panels and syntax highlighting.
 
 Question text can contain
-    ```python            a code panel (```cpp for C++; add "numbered" for line numbers: ```cpp numbered)
+    ```python            a code panel with line numbers by default (use "unnumbered" to hide them)
     ...code...
     ```
 and `inline code` in backticks. parse() turns that into blocks the window (gui.py) and the web app draw,
@@ -79,15 +79,16 @@ def highlight(line, lang="python"):
 
 
 CHOICE_LINE = re.compile(r"^[a-g]\) ")
-FENCE = re.compile(r"^```(\w*)( numbered)?\s*$")
+FENCE = re.compile(r"^```(\w*)( numbered| unnumbered)?\s*$")
 # Lines whose columns must line up (matrix rows like "A = [  2  -1 ]"): drawn in the monospace pixel font;
 # everything else uses the proportional one (its narrow letters like l and i take less room)
 ALIGNED = re.compile(r"^\s*(\w+\s*=\s*)?\[.*\S\s{2,}\S.*\]\s*$")
 
 
-def code_block(code, lang="python", numbered=False):
+def code_block(code, lang="python", numbered=True):
     """Wrap code in the marker that makes it a code panel."""
-    return f"```{lang}{' numbered' if numbered else ''}\n{code.strip(chr(10))}\n```"
+    marker = " numbered" if numbered else " unnumbered"
+    return f"```{lang}{marker}\n{code.strip(chr(10))}\n```"
 
 
 COMMENT_LINE = re.compile(r"^(\s*)(#|//) ?(.*)$")
@@ -386,11 +387,12 @@ def parse(text, lang="python", math=False, compact_indices=False):
         fence = FENCE.match(lines[i])
         if fence:
             block_lang = fence.group(1) or lang
+            numbered = fence.group(2) != " unnumbered"
             j = i + 1
             while j < len(lines) and lines[j].strip() != "```":
                 j += 1
-            code_lines = lines[i + 1:j] if fence.group(2) else join_comments(lines[i + 1:j], block_lang)
-            blocks.append(["code", bool(fence.group(2)), [highlight(l, block_lang) for l in code_lines]])
+            code_lines = lines[i + 1:j] if numbered else join_comments(lines[i + 1:j], block_lang)
+            blocks.append(["code", numbered, [highlight(l, block_lang) for l in code_lines]])
             i = j + 1
             continue
         if math and ALIGNED.match(lines[i]) and not CHOICE_LINE.match(lines[i]):
@@ -437,7 +439,8 @@ def plain(text):
             j += 1
         code = lines[i + 1:j]
         width = len(str(len(code)))
-        out += [f"{n:>{width}} | {l}" for n, l in enumerate(code, 1)] if fence.group(2) else ["    " + l for l in code]
+        numbered = fence.group(2) != " unnumbered"
+        out += [f"{n:>{width}} | {l}" for n, l in enumerate(code, 1)] if numbered else ["    " + l for l in code]
         i = j + 1
     return "\n".join(out)
 

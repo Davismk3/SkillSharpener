@@ -271,6 +271,50 @@ write("Declare a class `Counter` with a private `int count`, and a public const 
       "class Counter {\n    int count = 0;\npublic:\n    int get() const { return count; }\n};",
       "Class members are private by default; const after the parameter list promises get() won't modify the object.")
 
+write("Sort std::vector<int> v in ascending order in place.",
+      [([r"std::sort \( v\.begin \(\) , v\.end \(\) \)", r"std::ranges::sort \( v \)"],
+        "sort v from smallest to largest")],
+      "std::sort(v.begin(), v.end());")
+write("Given std::vector<int> v, build counts so each integer maps to its frequency.",
+      [([r"std::map < int , int > counts", r"std::unordered_map < int , int > counts"],
+        "an integer-to-frequency map named counts"),
+       ([r"for \( (int|auto|const int) x : v \)", r"for \( (int|auto|const int) &?x : v \)"],
+        "a range-for over v"),
+       ([r"\+\+ counts \[ x \]", r"counts \[ x \] \+\+", r"counts \[ x \] \+= 1",
+         r"counts \[ x \] = counts \[ x \] \+ 1"], "increment counts[x]")],
+      "std::map<int, int> counts;\nfor (int x : v) ++counts[x];",
+      "The first time a key is used, map operator[] creates its value as 0.")
+write("Given std::vector<int> v, set duplicate_count to the number of extra occurrences beyond each value's first.",
+      [(r"int duplicate_count = 0", "start duplicate_count at 0"),
+       ([r"std::unordered_set < int > seen", r"std::set < int > seen"],
+        "a set of values already seen"),
+       ([r"for \( (int|auto|const int) x : v \)", r"for \( (int|auto|const int) &?x : v \)"],
+        "a range-for over v"),
+       (r"seen\.insert \( x \)", "insert each x into seen"),
+       (r"\.second", "check whether insertion succeeded"),
+       ([r"\+\+ duplicate_count", r"duplicate_count \+\+", r"duplicate_count \+= 1"],
+        "increment duplicate_count when x was already present")],
+      "std::unordered_set<int> seen;\nint duplicate_count = 0;\nfor (int x : v)\n    if (!seen.insert(x).second) ++duplicate_count;",
+      "insert(...).second is false when the value was already in the set.")
+write("Rotate std::vector<int> v to the right by non-negative k positions in place; v may be empty.",
+      [(r"std::rotate \(", "use std::rotate"),
+       ([r"if \( !v\.empty \(\) \)", r"if \( v\.size \( \) > 0 \)"], "guard the empty vector"),
+       (r"k %=? v\.size \( \)", "reduce k modulo v.size()"),
+       (r"v\.end \( \) -", "start the rotation at the end minus the shift")],
+      "if (!v.empty()) {\n    k %= v.size();\n    std::rotate(v.begin(), v.end() - k, v.end());\n}",
+      "std::rotate moves the middle point to the front; use k modulo the vector length.")
+write("Given std::vector<int> v, build unique with each value once, keeping its first-occurrence order.",
+      [(r"std::vector < int > unique", "create an output vector named unique"),
+       ([r"std::unordered_set < int > seen", r"std::set < int > seen"],
+        "track values already copied"),
+       ([r"for \( (int|auto|const int) x : v \)", r"for \( (int|auto|const int) &?x : v \)"],
+        "visit v from left to right"),
+       (r"seen\.insert \( x \)", "insert x into the set"),
+       (r"\.second", "append only when insertion succeeds"),
+       (r"unique\.push_back \( x \)", "append each first occurrence to unique")],
+      "std::vector<int> unique;\nstd::unordered_set<int> seen;\nfor (int x : v)\n    if (seen.insert(x).second) unique.push_back(x);",
+      "A set detects repeats, while the output vector preserves the input order.")
+
 WRITE = W
 
 
@@ -488,7 +532,7 @@ KNOWLEDGE = [
 # ---------- mode entry point ----------
 
 def cpp_question():
-    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 3, 4, 3, 3, 3])[0]
+    kind = random.choices(["bug", "write", "algorithm", "output", "concept", "classes"], weights=[3, 5, 4, 3, 3, 3])[0]
     if kind == "classes":
         return pick(cpp_oop.ALL)  # constructors, inheritance, operator overloading, lambdas
     if kind == "algorithm":
