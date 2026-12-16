@@ -90,7 +90,7 @@
 
   /* quiz */
   .qhead { display: flex; align-items: center; gap: 12px; min-height: 28px; }
-  .qhead .mode-name { font-weight: bold; color: var(--muted); text-transform: uppercase; margin-right: auto; }
+  .qhead .mode-name { font-weight: bold; color: var(--muted); margin-right: auto; }
   .timer { font-family: var(--mono); color: var(--muted); }
   .timer.stopped { color: var(--text); }
   .chip { min-height: 32px; padding: 4px 10px; font-size: 16px; background: var(--accent); max-width: 60vw;
@@ -132,6 +132,9 @@
   .math .sup { font-size: 0.7em; vertical-align: 0.6em; }
   .math .sup2 { font-size: 0.5em; vertical-align: 1.5em; }
   .math .sub { font-size: 0.7em; vertical-align: -0.3em; }
+  .math .stack { display: inline-flex; flex-direction: column; align-items: flex-start; font-size: 0.7em;
+                 line-height: 0.85; vertical-align: 0.6em; margin: 0 0.05em 0 0.02em; }  /* A^i_j: i over j */
+  .math:has(.stack) { padding-top: 0.15em; padding-bottom: 0.22em; }  /* room for the stacked indices */
   /* square roots like LaTeX's: Latin Modern's √ hangs below the line until raised to meet the bar */
   .math .root { vertical-align: 0.71em; margin-right: -0.02em; }
   .math .under { position: relative; font-family: "LM Math", "Latin Modern Math", serif; }
@@ -154,7 +157,7 @@
   }
   .codeblock .cl { padding: 0 16px; min-width: max-content; }
   .codeblock .cl.cwrap { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; position: sticky; left: 0; }
-  .codeblock .ln { display: inline-block; text-align: right; color: #858585; margin-right: 20px; user-select: none; -webkit-user-select: none; }
+  .codeblock .ln { display: inline-block; text-indent: 0; text-align: right; color: #858585; margin-right: 20px; user-select: none; -webkit-user-select: none; }
   .icode {
     font-family: var(--code); font-size: 15px; background: var(--code-bg); color: #d4d4d4; padding: 1px 5px;
     border-radius: 4px; -webkit-font-smoothing: auto; white-space: pre-wrap;
@@ -193,6 +196,27 @@
   .scratch { padding: 16px; position: sticky; top: 16px; align-self: start; max-height: calc(100dvh - 100px);
              overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--field) transparent; }
   .pane + .pane { margin-top: 14px; }
+  /* tabs: a row of buttons, the chosen one underlined */
+  .tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+  .tabs .tab { background: transparent; color: var(--muted); padding: 6px 10px; border-radius: 6px 6px 0 0;
+               border-bottom: 2px solid transparent; font-weight: bold; }
+  .tabs .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .tab:hover { color: var(--text); }
+  .tabs .tab-tool { margin-left: auto; }
+  .tabs .tab:hover:not(:disabled) { background: transparent; color: var(--text); }
+  /* the Programming / Math switch at the top of the side panel */
+  .side-switch { display: flex; margin-bottom: 14px; border-radius: 8px; overflow: hidden; }
+  .side-switch button { flex: 1; border-radius: 0; padding: 9px 12px; }
+  .side-switch button.on { background: var(--accent); }
+  #sideMath #scratchText { height: 360px; }
+  .script-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+  .script-list button { text-align: left; background: var(--field); padding: 6px 10px; display: block; min-width: 0; }
+  .script-list button.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .script-list .title { display: block; font-size: 16px; line-height: 20px; }
+  .script-list .about { display: block; color: var(--muted); font-size: 12px; line-height: 15px; margin-top: 2px; }
+  .script-code { max-height: 420px; overflow: auto; border-radius: 6px; }
+  .script-code .codeblock { margin: 0; }
+  .script-actions { justify-content: flex-end; margin: 10px 0 0; }
   .pane > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; list-style: none;
                     user-select: none; font-weight: bold; }
   .pane > summary::-webkit-details-marker { display: none; }
@@ -225,11 +249,31 @@
     white-space: pre; overflow: auto; tab-size: 4; -webkit-font-smoothing: auto;
   }
   #runCode:focus { border-color: var(--accent); }
+  /* line numbers beside the code boxes (#runCode, #codeAnswer): an opaque column over the box's left padding,
+     scrolled along with the text (see addGutter in app.js) */
+  .code-edit { position: relative; }
+  .code-edit:has(> textarea[hidden]) { display: none; }
+  .code-edit .hl {
+    position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; box-sizing: border-box;
+    border: 2px solid transparent; border-radius: 6px; background: var(--code-bg); color: #d4d4d4;
+    white-space: pre; tab-size: 4; padding-right: 60px; -webkit-font-smoothing: auto;
+  }
+  .code-edit textarea.colored { position: relative; background: transparent !important; color: transparent !important; caret-color: #d4d4d4; }
+  .code-edit textarea.colored::selection { background: rgba(108, 125, 255, .35); color: transparent; }
+  .code-edit textarea.colored::placeholder { color: #6e6e6e; }
+  .code-edit .gutter {
+    z-index: 1; position: absolute; left: 2px; top: 2px; bottom: 2px; overflow: hidden; pointer-events: none;
+    box-sizing: border-box; padding: 0 10px; background: var(--code-bg); border-radius: 4px 0 0 4px; color: #858585; text-align: right; white-space: pre;
+    -webkit-font-smoothing: auto; user-select: none; -webkit-user-select: none;
+  }
   #runOut {
     margin: 8px 0 0; max-height: 240px; min-height: 3em; overflow: auto; font: 13px/19px var(--code); color: #d4d4d4;
     background: var(--code-bg); border-radius: 6px; padding: 8px 12px; white-space: pre-wrap; -webkit-font-smoothing: auto;
   }
   #runOut .err { color: var(--bad); }
+  /* the camera view: what OpenGL code drew (replayed with WebGL2) */
+  #camera { margin-top: 14px; }
+  #cameraHost canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--code-bg); }
   #runOut .note { color: var(--muted); }
   .phone-only { display: none; }
 
@@ -257,6 +301,7 @@
     .scratch { height: 88dvh; }
     .sheet-top { display: flex; justify-content: flex-end; margin-bottom: 4px; }
     #scratchText { height: 160px; }
+    .script-code { max-height: 300px; }
     #runCode { height: 180px; }
     #runOut { max-height: 160px; }
     .runhead { gap: 6px; }
@@ -327,28 +372,57 @@
     <!-- the side panel: a scrolling column of sections that open and close from their titles -->
     <section class="card scratch" id="scratch">
       <div class="phone-only sheet-top"><button id="closeScratch" class="accent" type="button">Done</button></div>
-      <details class="pane" id="paneScratch" open>
-        <summary><span class="pane-title">Scratch paper</span>
-          <button id="clearScratch" type="button">Clear</button></summary>
-        <textarea id="scratchText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Scratch paper"></textarea>
-      </details>
-      <details class="pane" id="paneRun" open>
-        <summary><span class="pane-title">Try code</span></summary>
-        <div class="shead runhead">
-          <span class="langs" role="group" aria-label="Language">
-            <button id="langPython" type="button">Python</button><button id="langCpp" type="button">C++</button>
-          </span>
-          <button id="clearRun" type="button">Clear</button>
-          <button id="runBtn" class="accent" type="button">Run ▶</button>
+      <!-- two sides: Programming (code, scripts, camera) or Math (scratch paper, identities) -->
+      <div class="side-switch" role="group" aria-label="Side panel">
+        <button type="button" data-side="sideProgramming">Programming</button><button type="button" data-side="sideMath">Math</button>
+      </div>
+      <section class="side-page" id="sideMath" hidden>
+        <div class="tabs" data-group="notes">
+          <button class="tab" type="button" data-tab="scratchTab">Scratch paper</button>
+          <button class="tab" type="button" data-tab="identitiesTab">Identities</button>
+          <button id="clearScratch" class="tab-tool" type="button">Clear</button>
         </div>
-        <textarea id="runCode" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Code to run"
-                  placeholder="a few lines to try · Ctrl/⌘+Enter runs"></textarea>
-        <pre id="runOut"><span class="note">Output shows here.</span></pre>
+        <div class="tabpage" id="scratchTab">
+          <textarea id="scratchText" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Scratch paper"></textarea>
+        </div>
+        <div class="tabpage" id="identitiesTab" hidden>
+          <div class="identities" id="identities"><span class="loading-note">Loading…</span></div>
+        </div>
+      </section>
+      <section class="side-page" id="sideProgramming">
+      <!-- code: try your own, or open a complete script -->
+      <section class="workspace">
+        <div class="tabs" data-group="code">
+          <button class="tab" type="button" data-tab="runTab">Try code</button>
+          <button class="tab" type="button" data-tab="scriptsTab">Complete scripts</button>
+        </div>
+        <div class="tabpage" id="runTab">
+          <div class="shead runhead">
+            <span class="langs" role="group" aria-label="Language">
+              <button id="langPython" type="button">Python</button><button id="langCpp" type="button">C++</button>
+            </span>
+            <button id="clearRun" type="button">Clear</button>
+            <button id="runBtn" class="accent" type="button">Run ▶</button>
+          </div>
+          <textarea id="runCode" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Code to run"
+                    placeholder="a few lines to try · Ctrl/⌘+Enter runs"></textarea>
+          <pre id="runOut"><span class="note">Output shows here.</span></pre>
+        </div>
+        <div class="tabpage" id="scriptsTab" hidden>
+          <div class="script-list" id="scriptList"><span class="loading-note">Loading…</span></div>
+          <div class="script-code" id="scriptCode"></div>
+          <div class="shead script-actions">
+            <button id="openScript" type="button">Open in Try code</button>
+            <button id="runScript" class="accent" type="button">Run ▶</button>
+          </div>
+        </div>
+      </section>
+      <!-- what OpenGL code drew: shown after a run that drew something -->
+      <details class="pane" id="camera" open hidden>
+        <summary><span class="pane-title">Camera view</span></summary>
+        <div id="cameraHost"></div>
       </details>
-      <details class="pane" id="paneIdentities">
-        <summary><span class="pane-title">Identities</span></summary>
-        <div class="identities" id="identities"><span class="loading-note">Loading…</span></div>
-      </details>
+      </section>
     </section>
   </main>
 

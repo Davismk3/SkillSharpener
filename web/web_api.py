@@ -3,10 +3,12 @@ import json
 import random
 import traceback
 
+from complete_scripts import SCRIPTS
 from identities import reference
+from rich import code_block
 from main import CATEGORIES, DEFAULT_MODES, MATH_CATEGORIES, MODE_SETTINGS, MODES
 from question import retry_feedback
-from rich import is_math, lang_for, parse
+from rich import highlight_words, is_math, lang_for, parse
 
 current = None
 current_mode = ""
@@ -14,14 +16,18 @@ current_mode = ""
 
 def modes():
     return json.dumps({"modes": list(MODES), "defaults": DEFAULT_MODES, "categories": CATEGORIES,
-                       "identities": reference()})
+                       "identities": reference(),
+                       "words": highlight_words(),  # app.js colors the code boxes as you type
+                       "scripts": [{"title": title, "about": about, "lang": lang, "code": code,
+                                    "rich": parse(code_block(code, lang), lang)} for title, about, lang, code in SCRIPTS]})
 
 
 def describe(mode):
     """The current question as JSON for app.js."""
     settings = getattr(current, "settings", None)
     return json.dumps({"mode": mode, "text": current.text, "hint": current.hint,
-                       "multiline": getattr(current, "multiline", False), "timed": getattr(current, "timed", False),
+                       "multiline": getattr(current, "multiline", False),
+                       "code_lang": getattr(current, "code_lang", None) or lang_for(mode), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
                        "speech": getattr(current, "speech", False),  # AFK: read aloud, answered out loud
                        "spoken": getattr(current, "spoken", None),
@@ -94,12 +100,13 @@ def cpp_request(code):
     """The JSON body app.js posts to Compiler Explorer."""
     global _cpp_build
     import runner
-    _cpp_build = runner.wrap_cpp(code)
+    _cpp_build = runner.wrap_cpp(code, "inline" if runner.uses_gl(code) else None)  # OpenGL: the trace stand-in
     return json.dumps({"url": runner.GODBOLT_URL, "body": runner.godbolt_request(_cpp_build[0])})
 
 
 def cpp_result(reply_json):
     import runner
     source, line_map = _cpp_build
-    output, error = runner.godbolt_result(json.loads(reply_json), line_map, source)
-    return json.dumps({"output": output, "error": error})
+    trace = []  # OpenGL calls, for app.js to replay with WebGL2 (the camera view)
+    output, error = runner.godbolt_result(json.loads(reply_json), line_map, source, trace)
+    return json.dumps({"output": output, "error": error, "trace": trace})

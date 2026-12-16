@@ -46,12 +46,18 @@ let firstKeyAt = null; // typing mode: speed is timed from the first keystroke
 
 function label(name) { return name === name.toLowerCase() ? name[0].toUpperCase() + name.slice(1) : name; }
 
-const CUSTOM = "typing custom"; // practices one text you choose, so All leaves it out
+const CUSTOM = "Typing Custom"; // practices one text you choose, so All leaves it out
 
 function buildMenu(info) {
   modes = info.modes;
-  const renamed = { "math games": "24", "vector calculus": "Vectors & Tensors", "level 1": "Mental Math",
-    "mental-verbal": "Mental Math" }; // modes saved under their old names
+  const renamed = {
+    "arithmetic": "Arithmetic", "combinatorics": "Combinatorics", "algebra": "Algebra",
+    "linear algebra": "Linear Algebra", "geometry": "Geometry", "trigonometry": "Trigonometry",
+    "calculus derivatives": "Derivatives", "calculus integration": "Integration",
+    "machine learning": "ML Models", "typing words": "Typing Words", "typing code": "Typing Code",
+    "typing custom": "Typing Custom", "math games": "24", "vector calculus": "Vectors & Tensors",
+    "level 1": "Mental Math", "mental-verbal": "Mental Math"
+  }; // modes saved under their old names
   const saved = store.get("modes", info.defaults).map((name) => renamed[name] || name);
   const settings = store.get("settings", {});
   for (const [old, name] of Object.entries(renamed))
@@ -146,10 +152,14 @@ async function nextQuestion() {
 function showQuestion() {
   $("modeLabel").textContent = question.mode;
   showSettings();
-  if (question.mode === "C++" && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
-  else if (["Python", "PyTorch", "machine learning"].includes(question.mode) && runLang !== "python") setRunLang("python");
+  if (["C++", "OpenGL"].includes(question.mode) && runLang !== "cpp") setRunLang("cpp");  // the runner follows the question's language
+  else if (["Python", "PyTorch", "ML Models"].includes(question.mode) && runLang !== "python") setRunLang("python");
   setQuestionText(question);
+  answerLang = question.code_lang || "python";
+  redrawAnswer();
   $("questionScratchWrap").hidden = !question.math;
+  if (CODE_MODES.includes(question.mode)) showSide("sideProgramming");
+  else if (question.math) showSide("sideMath");
   $("questionScratch").value = "";
   $("speechControls").hidden = !question.speech;
   stopAfk();
@@ -360,29 +370,30 @@ function renderRich(box, blocks) {
   box.textContent = "";
   for (const block of blocks) {
     if (block[0] === "code") {
-      const [, numbered, lines] = block;
+      const [, wrapComments, lines] = block;
       const panel = document.createElement("div");
       panel.className = "codeblock";
       const width = String(lines.length).length;
       lines.forEach((tokens, i) => {
         const row = document.createElement("div");
         row.className = "cl";
-        if (numbered) {
-          const ln = document.createElement("span");
-          ln.className = "ln";
-          ln.style.minWidth = width + "ch";
-          ln.textContent = i + 1;
-          row.append(ln);
-        }
+        const ln = document.createElement("span");
+        ln.className = "ln";
+        ln.style.minWidth = width + "ch";
+        ln.textContent = i + 1;
+        row.append(ln);
         const last = tokens[tokens.length - 1];
-        const commentOnly = !numbered && last && last[0] === "comment" && tokens.slice(0, -1).every(([, t]) => !t.trim());
+        const commentOnly = wrapComments && last && last[0] === "comment" && tokens.slice(0, -1).every(([, t]) => !t.trim());
         if (commentOnly) {
           // a comment line wraps (code lines scroll), with continuation lines lined up after the # or //
+          // (the hanging indent covers the line number, its 20px margin, the code's indent and the marker)
           const indent = tokens.slice(0, -1).reduce((n, [, t]) => n + t.length, 0);
           const marker = last[1].startsWith("//") ? 3 : 2;
+          const hang = `(${width + indent + marker}ch + 20px)`;
           row.classList.add("cwrap");
-          row.style.paddingLeft = `calc(16px + ${indent + marker}ch)`;
-          row.style.textIndent = `-${marker}ch`;
+          row.style.paddingLeft = `calc(16px + ${hang})`;
+          row.style.textIndent = `calc(-1 * ${hang})`;
+          row.append(" ".repeat(indent));
           codeSpans([last], row);
         } else codeSpans(tokens, row);
         if (!tokens.length) row.append("\u200b"); // keep empty lines' height
@@ -428,9 +439,20 @@ function mathBox(display, pieces) {
   const box = document.createElement("span");
   box.className = display ? "math display" : "math";
   let under = null; // what's under a square root's bar
+  let stack = null; // A^i_j: the upper index over the lower one
   for (const [text, italic, level, mark] of pieces) {
     const piece = document.createElement(italic ? "i" : "span");
     piece.textContent = text;
+    if (mark?.startsWith("stack")) {
+      if (!stack) {
+        stack = document.createElement("span"); stack.className = "stack";
+        stack.append(document.createElement("span"), document.createElement("span"));
+        (under || box).append(stack);
+      }
+      stack.children[level > 0 ? 0 : 1].append(piece);
+      continue;
+    }
+    stack = null;
     if (level) piece.className = level < 0 ? "sub" : level > 1 ? "sup2" : "sup";
     if (mark === "compact-index") piece.classList.add("compact-index");
     if (mark?.startsWith("root")) piece.className += " " + mark; // "root" or "root tall"
@@ -656,7 +678,7 @@ $("answer").addEventListener("scroll", updateIndexPreview);
 for (const field of [$("answer"), $("codeAnswer")]) {
   ["keyup", "click", "input", "select", "blur"].forEach((e) => field.addEventListener(e, rememberCaret));
 }
-const CODE_MODES = ["C++", "Python", "PyTorch", "machine learning"];
+const CODE_MODES = ["C++", "OpenGL", "Python", "PyTorch", "ML Models"];
 
 function useField(multiline, codeKeys, indexKeys = false) {
   answer = multiline ? $("codeAnswer") : $("answer");
@@ -764,8 +786,81 @@ const scratch = $("scratchText");
 scratch.value = store.get("scratch", "");
 scratch.addEventListener("input", () => store.set("scratch", scratch.value));
 $("clearScratch").addEventListener("click", () => { scratch.value = ""; store.set("scratch", ""); scratch.focus(); });
-$("scratchBtn").addEventListener("click", () => { $("scratch").classList.add("open"); scratch.focus(); });
+$("scratchBtn").addEventListener("click", () => {
+  $("scratch").classList.add("open");
+  showSide("sideMath");
+  showTab("notes", "scratchTab");
+  scratch.focus();
+});
 $("closeScratch").addEventListener("click", () => { $("scratch").classList.remove("open"); scratch.blur(); });
+
+// tabs: each .tabs row shows one of its pages; the choice is remembered
+const tabChoice = store.get("tabs", {});
+function showTab(group, page) {
+  const row = document.querySelector(`.tabs[data-group="${group}"]`);
+  for (const button of row.querySelectorAll(".tab")) {
+    button.classList.toggle("on", button.dataset.tab === page);
+    $(button.dataset.tab).hidden = button.dataset.tab !== page;
+  }
+  if (group === "notes") $("clearScratch").hidden = page !== "scratchTab";
+  tabChoice[group] = page;
+  store.set("tabs", tabChoice);
+}
+for (const row of document.querySelectorAll(".tabs[data-group]")) {
+  const buttons = [...row.querySelectorAll(".tab")];
+  for (const button of buttons) button.addEventListener("click", () => {
+    showTab(row.dataset.group, button.dataset.tab);
+  });
+  const saved = tabChoice[row.dataset.group];
+  showTab(row.dataset.group, buttons.some((b) => b.dataset.tab === saved) ? saved : buttons[0].dataset.tab);
+}
+// the side panel shows one side: Programming (Try code, Complete scripts, the camera view) or Math (scratch
+// paper, identities). It follows the question's mode (code modes -> Programming, math modes -> Math) and the buttons.
+function showSide(side) {
+  for (const button of document.querySelectorAll(".side-switch button")) {
+    button.classList.toggle("on", button.dataset.side === side);
+    $(button.dataset.side).hidden = button.dataset.side !== side;
+  }
+  store.set("side", side);
+}
+for (const button of document.querySelectorAll(".side-switch button"))
+  button.addEventListener("click", () => showSide(button.dataset.side));
+showSide(store.get("side", "sideProgramming") === "sideMath" ? "sideMath" : "sideProgramming");
+
+// complete scripts (complete_scripts.py): pick one to read it, open it in Try code, or run it there
+let scripts = [], scriptIndex = store.get("script", 0);
+function showScripts(list) {
+  scripts = list;
+  const box = $("scriptList");
+  box.textContent = "";
+  list.forEach((script, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = "<span class='title'></span><span class='about'></span>";
+    button.querySelector(".title").textContent = script.title;
+    button.querySelector(".about").textContent = script.about;
+    button.addEventListener("click", () => pickScript(i));
+    box.append(button);
+  });
+  pickScript(Math.min(scriptIndex, list.length - 1));
+}
+function pickScript(i) {
+  scriptIndex = i;
+  store.set("script", i);
+  [...$("scriptList").children].forEach((b, k) => b.classList.toggle("on", k === i));
+  renderRich($("scriptCode"), scripts[i].rich);
+  $("scriptCode").scrollTop = 0;
+}
+function openScript() {
+  const script = scripts[scriptIndex];
+  if (!script) return;
+  setRunLang(script.lang);
+  runCode.value = script.code;
+  runCode.dispatchEvent(new Event("input"));
+  showTab("code", "runTab");
+}
+$("openScript").addEventListener("click", openScript);
+$("runScript").addEventListener("click", () => { openScript(); run(); });
 
 // the side panel's sections open and close from their titles, and stay as you left them
 const panes = store.get("panes", {});
@@ -789,10 +884,111 @@ function showIdentities(lines) {
   }
 }
 
+// ---------- code boxes: line numbers and syntax colors ----------
+
+// The coloring rules of rich.py's highlight(), in JavaScript so the boxes color as you type (the Python
+// runs in a worker). The word lists come from Python at startup (rich.highlight_words), so they stay in step.
+let WORDS = {};
+const wordSet = (name) => WORDS[name] || new Set();
+const TOKEN = /(?<comment>#.*|\/\/.*)|(?<string>[fFrRbB]?("([^"\\]|\\.)*"?|'([^'\\]|\\.)*'?))|(?<number>\b(0[xXbB][0-9a-fA-F]+|\d+\.?\d*([eE][-+]?\d+)?)[uUlLfF]*\b)|(?<name>[A-Za-z_]\w*)|(?<space>\s+)|(?<other>.)/g;
+
+function highlightLine(line, lang) {
+  if (lang === "text") return line ? [["plain", line]] : [];
+  const cpp = lang === "cpp" || lang === "glsl";
+  if (cpp && line.trimStart().startsWith("#")) {
+    const m = line.match(/^(\s*#\s*\w*)(\s*)(.*)$/);
+    return [["keyword", m[1]], ["plain", m[2]], ["string", m[3]]];
+  }
+  const control = wordSet(cpp ? "cpp_control" : "py_control");
+  const storage = wordSet(cpp ? (lang === "glsl" ? "glsl_storage" : "cpp_storage") : "py_storage");
+  const out = [];
+  for (const m of line.matchAll(TOKEN)) {
+    const text = m[0];
+    let kind = Object.keys(m.groups).find((k) => m.groups[k] !== undefined);
+    if (kind === "comment" && cpp && text.startsWith("#")) kind = "other";
+    if (kind === "comment" && lang === "python" && text.startsWith("//")) kind = "other";
+    if (kind === "name") {
+      const after = line.slice(m.index + text.length).trimStart();
+      const before = line.slice(0, m.index).trimEnd();
+      if (control.has(text)) kind = "keyword";
+      else if (storage.has(text)) kind = "storage";
+      else if (wordSet("type_names").has(text) || (cpp && wordSet("glsl_types").has(text))
+               || (/^[A-Z]/.test(text) && text !== text.toUpperCase())) kind = "type";
+      else if (after.startsWith("(") || (lang === "python" && wordSet("py_builtins").has(text) && !before.endsWith("."))) kind = "function";
+      else if (cpp && after.startsWith("<") && before.endsWith("::")) kind = "function";
+      else kind = "variable";
+    } else if (kind === "space" || kind === "other") kind = "plain";
+    if (out.length && out[out.length - 1][0] === kind) out[out.length - 1][1] += text;
+    else out.push([kind, text]);
+  }
+  return out;
+}
+
+// Turn a code textarea into a small editor: a line-number column over its left padding, and the code drawn
+// in color by a layer under the (see-through) textarea. Both follow typing, scrolling and resizing, and code
+// set from a script (box.value = ...). lang() names the language to color in. Returns a redraw function.
+function addEditor(box, lang) {
+  const wrap = document.createElement("div");
+  wrap.className = "code-edit";
+  box.before(wrap);
+  const layer = document.createElement("pre");
+  layer.className = "hl";
+  layer.setAttribute("aria-hidden", "true");
+  const gutter = document.createElement("div");
+  gutter.className = "gutter";
+  gutter.setAttribute("aria-hidden", "true");
+  wrap.append(layer, box, gutter);
+  box.classList.add("colored");
+  const style = getComputedStyle(box);
+  for (const el of [gutter, layer]) {
+    el.style.font = style.font;
+    el.style.lineHeight = style.lineHeight;
+    el.style.paddingTop = style.paddingTop;
+  }
+  layer.style.paddingBottom = style.paddingBottom;
+  let count = 0;
+  const scroll = () => {
+    gutter.scrollTop = layer.scrollTop = box.scrollTop;
+    layer.scrollLeft = box.scrollLeft;
+  };
+  const update = () => {
+    const code = box.value;
+    const lines = code.split("\n");
+    if (lines.length !== count) {
+      count = lines.length;
+      gutter.textContent = Array.from({ length: count }, (_, i) => i + 1).join("\n") + "\n\n";
+      const digits = Math.max(2, String(count).length);
+      gutter.style.width = `calc(${digits}ch + 20px)`; // 10px either side of the numbers
+      box.style.paddingLeft = layer.style.paddingLeft = `calc(${digits}ch + 28px)`;
+    }
+    layer.textContent = "";
+    const language = lang();
+    lines.forEach((line, i) => {
+      if (i) layer.append("\n");
+      codeSpans(highlightLine(line, language), layer);
+    });
+    layer.append("\n\n"); // room to scroll as far as the textarea does
+    scroll();
+  };
+  const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  Object.defineProperty(box, "value", {
+    get() { return value.get.call(this); },
+    set(v) { value.set.call(this, v); update(); },
+  });
+  box.addEventListener("input", update);
+  box.addEventListener("scroll", scroll);
+  new ResizeObserver(scroll).observe(box);
+  update();
+  return update;
+}
+let answerLang = "python";
+const redrawAnswer = addEditor($("codeAnswer"), () => answerLang);
+
 // ---------- code runner (under the scratch paper) ----------
 
 const runCode = $("runCode");
 let runLang = store.get("runLang", "python");
+const redrawRun = addEditor($("runCode"), () => runLang);
 const runText = { python: store.get("runPython", ""), cpp: store.get("runCpp", "") };
 let running = false;
 
@@ -834,6 +1030,254 @@ async function runCpp(code) {
   } finally { clearTimeout(timer); }
 }
 
+// ---------- the camera view: replay an OpenGL trace with WebGL2 ----------
+// OpenGL code compiles against gl_shim.py's stand-in header, which prints each GL call ("@gl@ Name args...");
+// runner.py hands those lines over as result.trace. Strings (s:) and data (b:) are base64. Returns
+// { canvas, notes }: notes are things the replay couldn't do the desktop way (shader errors, wireframe...).
+
+const GL_CAPS = new Set([0x0BE2, 0x0B44, 0x0B71, 0x0BD0, 0x8037, 0x809E, 0x80A0, 0x0C11, 0x0B90, 0x8C89]);
+const GLSL_HEADER = ["#version 300 es", "precision highp float;", "precision highp int;", "precision highp sampler2D;",
+  "precision highp sampler2DArray;", "precision highp sampler3D;", "precision highp samplerCube;",
+  "precision highp usampler2D;", "precision highp isampler2D;", "precision highp sampler2DShadow;"];
+// unsized internal formats desktop GL accepts but WebGL2 needs sized: [internal, type] -> sized
+const SIZED = { "6403,5121": 0x8229, "6403,5126": 0x822E, "6403,5131": 0x822D, "33319,5121": 0x822B,
+  "33319,5126": 0x8230, "33319,5131": 0x822F, "6407,5126": 0x8815, "6407,5131": 0x881B, "6408,5126": 0x8814,
+  "6408,5131": 0x881A, "6402,5125": 0x81A6, "6402,5123": 0x81A5, "6402,5126": 0x8CAC, "34041,34042": 0x88F0 };
+const RB_SIZED = { 6402: 0x81A6, 34041: 0x88F0, 6408: 0x8058, 6407: 0x8051 };
+
+function unbase64(text) {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+const word = (arg) => arg.startsWith("s:") ? new TextDecoder().decode(unbase64(arg.slice(2))) : arg;
+const bytesOf = (arg) => arg && arg.startsWith("b:") ? unbase64(arg.slice(2)) : null;
+
+function typedFor(type, bytes) {  // pixel data as the typed array WebGL wants for this type
+  if (!bytes) return null;
+  const T = { 0x1400: Int8Array, 0x1402: Int16Array, 0x1403: Uint16Array, 0x140B: Uint16Array, 0x8363: Uint16Array,
+    0x8033: Uint16Array, 0x8034: Uint16Array, 0x1404: Int32Array, 0x1405: Uint32Array, 0x84FA: Uint32Array,
+    0x8368: Uint32Array, 0x8C3B: Uint32Array, 0x8C3E: Uint32Array, 0x1406: Float32Array }[type] || Uint8Array;
+  const padded = new Uint8Array(Math.ceil(bytes.length / T.BYTES_PER_ELEMENT) * T.BYTES_PER_ELEMENT);
+  padded.set(bytes);
+  return new T(padded.buffer);
+}
+
+// GLSL 3.30 core -> GLSL ES 3.00. Uniform initializers (uniform float u = 1.0;) aren't allowed in ES: they're
+// taken out and set after linking instead.
+function toES(source) {
+  const defaults = [];
+  let body = source.replace(/^\s*#version[^\n]*\n?/, "");
+  body = body.replace(/\buniform\s+(\w+)\s+(\w+)\s*=\s*([^;]+);/g, (_, type, name, value) => {
+    defaults.push({ type, name, value });
+    return `uniform ${type} ${name};`;
+  });
+  return { text: GLSL_HEADER.join("\n") + "\n" + body, defaults, shift: GLSL_HEADER.length - 1 };
+}
+
+function setDefault(gl, program, { type, name, value }) {
+  const where = gl.getUniformLocation(program, name);
+  if (!where) return;
+  const nums = (value.replace(/^\s*\w+\s*\(/, "(").match(/-?\d*\.?\d+(?:e[-+]?\d+)?|true|false/gi) || []).map((n) => n === "true" ? 1 : n === "false" ? 0 : Number(n));
+  const n = +(type.match(/\d$/) || [1])[0];
+  if (/^mat/.test(type)) {
+    const m = new Float32Array(n * n);
+    if (nums.length === 1) for (let i = 0; i < n; i++) m[i * n + i] = nums[0]; else m.set(nums.slice(0, n * n));
+    gl[`uniformMatrix${n}fv`](where, false, m);
+    return;
+  }
+  const v = nums.length === 1 ? Array(n).fill(nums[0]) : nums.slice(0, n);
+  if (/^(float|vec)/.test(type)) gl[`uniform${n}fv`](where, v);
+  else if (/^(uint|uvec)/.test(type)) gl[`uniform${n}uiv`](where, v);
+  else gl[`uniform${n}iv`](where, v);
+}
+
+function replayGL(trace) {
+  const notes = new Set();
+  const size = trace.find((line) => line.startsWith("Window "));
+  const [width, height] = size ? size.split(" ").slice(1).map(Number) : [640, 480];
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true, depth: true, stencil: true });
+  if (!gl) return { canvas: null, notes: ["camera view: this browser doesn't support WebGL2"] };
+  gl.getExtension("EXT_color_buffer_float");
+  gl.getExtension("OES_texture_float_linear");
+  const obj = new Map([[0, null]]), uniforms = new Map(), blocks = new Map(), sources = new Map(), shaderKind = new Map();
+  const attached = new Map(), attribs = new Map();
+  let current = null;
+  for (const line of trace) {  // glGetAttribLocation answers are bound before linking
+    const [cmd, id, program, name] = line.split(" ");
+    if (cmd === "AttribLocation") {
+      if (!attribs.has(+program)) attribs.set(+program, []);
+      attribs.get(+program).push([+id, word(name)]);
+    }
+  }
+  const get = (id) => obj.get(+id) ?? null;
+  const make = (ids, create) => ids.forEach((id) => obj.set(+id, create()));
+  const drop = (ids, remove) => ids.forEach((id) => { remove(get(id)); obj.delete(+id); });
+  let swapped = false;
+  for (const line of trace) {
+    const [cmd, ...a] = line.split(" ");
+    const n = a.map(Number);
+    try {
+      switch (cmd) {
+        case "Swap": swapped = true; break;
+        case "Window": break;
+        case "Viewport": gl.viewport(...n); break;
+        case "Scissor": gl.scissor(...n); break;
+        case "ClearColor": gl.clearColor(...n); break;
+        case "ClearDepth": gl.clearDepth(n[0]); break;
+        case "ClearStencil": gl.clearStencil(n[0]); break;
+        case "Clear": gl.clear(n[0]); break;
+        case "Enable": case "Disable":
+          if (GL_CAPS.has(n[0])) gl[cmd === "Enable" ? "enable" : "disable"](n[0]);
+          else if (n[0] === 0x8DB9) notes.add("GL_FRAMEBUFFER_SRGB isn't available in the web view (colors stay linear)");
+          break;
+        case "BlendFunc": gl.blendFunc(...n); break;
+        case "BlendFuncSeparate": gl.blendFuncSeparate(...n); break;
+        case "BlendEquation": gl.blendEquation(n[0]); break;
+        case "BlendColor": gl.blendColor(...n); break;
+        case "DepthFunc": gl.depthFunc(n[0]); break;
+        case "DepthMask": gl.depthMask(!!n[0]); break;
+        case "DepthRange": gl.depthRange(...n); break;
+        case "CullFace": gl.cullFace(n[0]); break;
+        case "FrontFace": gl.frontFace(n[0]); break;
+        case "ColorMask": gl.colorMask(...n.map(Boolean)); break;
+        case "PolygonMode": if (n[1] !== 0x1B02) notes.add("wireframe (glPolygonMode) isn't available in WebGL: drawn filled"); break;
+        case "PolygonOffset": gl.polygonOffset(...n); break;
+        case "StencilFunc": gl.stencilFunc(...n); break;
+        case "StencilOp": gl.stencilOp(...n); break;
+        case "StencilMask": gl.stencilMask(n[0]); break;
+        case "PixelStorei": gl.pixelStorei(n[0], n[1]); break;
+        case "LineWidth": case "PointSize": break;
+        case "GenBuffers": make(a, () => gl.createBuffer()); break;
+        case "DeleteBuffers": drop(a, (b) => gl.deleteBuffer(b)); break;
+        case "BindBuffer": gl.bindBuffer(n[0], get(n[1])); break;
+        case "BufferData": { const data = bytesOf(a[2]); data ? gl.bufferData(n[0], data, n[3]) : gl.bufferData(n[0], n[1], n[3]); break; }
+        case "BufferSubData": gl.bufferSubData(n[0], n[1], bytesOf(a[2])); break;
+        case "BindBufferBase": gl.bindBufferBase(n[0], n[1], get(n[2])); break;
+        case "BindBufferRange": gl.bindBufferRange(n[0], n[1], get(n[2]), n[3], n[4]); break;
+        case "GenVertexArrays": make(a, () => gl.createVertexArray()); break;
+        case "DeleteVertexArrays": drop(a, (v) => gl.deleteVertexArray(v)); break;
+        case "BindVertexArray": gl.bindVertexArray(get(n[0])); break;
+        case "VertexAttribPointer": gl.vertexAttribPointer(n[0], n[1], n[2], !!n[3], n[4], n[5]); break;
+        case "VertexAttribIPointer": gl.vertexAttribIPointer(...n); break;
+        case "EnableVertexAttribArray": gl.enableVertexAttribArray(n[0]); break;
+        case "DisableVertexAttribArray": gl.disableVertexAttribArray(n[0]); break;
+        case "VertexAttribDivisor": gl.vertexAttribDivisor(n[0], n[1]); break;
+        case "VertexAttrib4f": gl.vertexAttrib4f(...n); break;
+        case "DrawArrays": gl.drawArrays(...n); break;
+        case "DrawElements": gl.drawElements(...n); break;
+        case "DrawArraysInstanced": gl.drawArraysInstanced(...n); break;
+        case "DrawElementsInstanced": gl.drawElementsInstanced(...n); break;
+        case "CreateShader": obj.set(n[0], gl.createShader(n[1])); shaderKind.set(n[0], n[1] === 0x8B31 ? "vertex" : "fragment"); break;
+        case "ShaderSource": { const es = toES(word(a[1])); sources.set(n[0], es); gl.shaderSource(get(n[0]), es.text); break; }
+        case "CompileShader": {
+          const shader = get(n[0]);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            const shift = sources.get(n[0])?.shift || 0;
+            const log = (gl.getShaderInfoLog(shader) || "").trim().replace(/ERROR: 0:(\d+)/g, (_, l) => `line ${l - shift}`);
+            notes.add(`${shaderKind.get(n[0])} shader: ${log}` + (/(int|float)/.test(log)
+              ? " (GLSL ES doesn't convert ints to floats: write 1.0, not 1)" : ""));
+          }
+          break;
+        }
+        case "DeleteShader": gl.deleteShader(get(n[0])); break;
+        case "CreateProgram": obj.set(n[0], gl.createProgram()); attached.set(n[0], []); break;
+        case "AttachShader": gl.attachShader(get(n[0]), get(n[1])); attached.get(n[0])?.push(n[1]); break;
+        case "DetachShader": gl.detachShader(get(n[0]), get(n[1])); break;
+        case "BindAttribLocation": gl.bindAttribLocation(get(n[0]), n[1], word(a[2])); break;
+        case "LinkProgram": {
+          const program = get(n[0]);
+          for (const [index, name] of attribs.get(n[0]) || []) gl.bindAttribLocation(program, index, name);
+          gl.linkProgram(program);
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            notes.add(`link: ${(gl.getProgramInfoLog(program) || "").trim()}`);
+            break;
+          }
+          gl.useProgram(program);
+          for (const shader of attached.get(n[0]) || []) for (const d of sources.get(shader)?.defaults || []) setDefault(gl, program, d);
+          gl.useProgram(current);
+          break;
+        }
+        case "UseProgram": current = get(n[0]); gl.useProgram(current); break;
+        case "DeleteProgram": gl.deleteProgram(get(n[0])); break;
+        case "UniformLocation": uniforms.set(n[0], gl.getUniformLocation(get(n[1]), word(a[2]))); break;
+        case "UniformBlockIndex": blocks.set(n[0], gl.getUniformBlockIndex(get(n[1]), word(a[2]))); break;
+        case "UniformBlockBinding": gl.uniformBlockBinding(get(n[0]), blocks.get(n[1]), n[2]); break;
+        case "AttribLocation": break;
+        case "Uniformf": case "Uniformi": case "Uniformu": {
+          const kind = { Uniformf: "f", Uniformi: "i", Uniformu: "ui" }[cmd];
+          gl[`uniform${n.length - 1}${kind}`](uniforms.get(n[0]) ?? null, ...n.slice(1));
+          break;
+        }
+        case "UniformV": {
+          const [loc, kind, size] = [n[0], a[1], n[2]];
+          const values = n.slice(3);
+          const array = kind === "f" ? new Float32Array(values) : kind === "u" ? new Uint32Array(values) : new Int32Array(values);
+          gl[`uniform${size}${kind === "u" ? "ui" : kind}v`](uniforms.get(loc) ?? null, array);
+          break;
+        }
+        case "UniformMatrix": gl[`uniformMatrix${n[1]}fv`](uniforms.get(n[0]) ?? null, !!n[2], new Float32Array(n.slice(3))); break;
+        case "GenTextures": make(a, () => gl.createTexture()); break;
+        case "DeleteTextures": drop(a, (t) => gl.deleteTexture(t)); break;
+        case "BindTexture": gl.bindTexture(n[0], get(n[1])); break;
+        case "ActiveTexture": gl.activeTexture(n[0]); break;
+        case "TexParameteri": case "TexParameterf":
+          if (n[2] === 0x812D) { notes.add("GL_CLAMP_TO_BORDER isn't in WebGL: using GL_CLAMP_TO_EDGE"); n[2] = 0x812F; }
+          gl[cmd === "TexParameteri" ? "texParameteri" : "texParameterf"](n[0], n[1], n[2]);
+          break;
+        case "TexImage2D": case "TexImage3D": {
+          const three = cmd === "TexImage3D";
+          const [format, type] = three ? [n[7], n[8]] : [n[6], n[7]];
+          let internal = SIZED[`${n[2]},${type}`] ?? n[2];
+          if (format === 0x80E0 || format === 0x80E1) { notes.add("BGR/BGRA pixel data isn't in WebGL: upload RGB/RGBA"); break; }
+          const data = typedFor(type, bytesOf(a[three ? 9 : 8]));
+          if (three) gl.texImage3D(n[0], n[1], internal, n[3], n[4], n[5], 0, format, type, data);
+          else gl.texImage2D(n[0], n[1], internal, n[3], n[4], 0, format, type, data);
+          break;
+        }
+        case "TexSubImage2D": gl.texSubImage2D(...n.slice(0, 8), typedFor(n[7], bytesOf(a[8]))); break;
+        case "TexSubImage3D": gl.texSubImage3D(...n.slice(0, 10), typedFor(n[9], bytesOf(a[10]))); break;
+        case "TexStorage2D": gl.texStorage2D(...n); break;
+        case "TexStorage3D": gl.texStorage3D(...n); break;
+        case "GenerateMipmap": gl.generateMipmap(n[0]); break;
+        case "GenFramebuffers": make(a, () => gl.createFramebuffer()); break;
+        case "DeleteFramebuffers": drop(a, (f) => gl.deleteFramebuffer(f)); break;
+        case "BindFramebuffer": gl.bindFramebuffer(n[0], get(n[1])); break;
+        case "FramebufferTexture2D": gl.framebufferTexture2D(n[0], n[1], n[2], get(n[3]), n[4]); break;
+        case "FramebufferTextureLayer": gl.framebufferTextureLayer(n[0], n[1], get(n[2]), n[3], n[4]); break;
+        case "FramebufferRenderbuffer": gl.framebufferRenderbuffer(n[0], n[1], n[2], get(n[3])); break;
+        case "GenRenderbuffers": make(a, () => gl.createRenderbuffer()); break;
+        case "DeleteRenderbuffers": drop(a, (r) => gl.deleteRenderbuffer(r)); break;
+        case "BindRenderbuffer": gl.bindRenderbuffer(n[0], get(n[1])); break;
+        case "RenderbufferStorage": gl.renderbufferStorage(n[0], RB_SIZED[n[1]] ?? n[1], n[2], n[3]); break;
+        case "RenderbufferStorageMultisample": gl.renderbufferStorageMultisample(n[0], n[1], RB_SIZED[n[2]] ?? n[2], n[3], n[4]); break;
+        case "BlitFramebuffer": gl.blitFramebuffer(...n); break;
+        case "DrawBuffers": gl.drawBuffers(n); break;
+        case "ReadBuffer": gl.readBuffer(n[0]); break;
+        default: notes.add(`gl${cmd} isn't supported in the web view`);
+      }
+    } catch (err) {
+      notes.add(`gl${cmd}: ${err.message}`);
+    }
+    if (swapped) break;
+  }
+  return { canvas, notes: [...notes] };
+}
+
+function showCamera(trace) {
+  const host = $("cameraHost");
+  host.textContent = "";
+  $("camera").hidden = true;
+  if (!trace || !trace.some((line) => /^(Draw|Swap|Clear )/.test(line))) return [];
+  const { canvas, notes } = replayGL(trace);
+  if (canvas) { host.append(canvas); $("camera").hidden = false; }
+  return notes;
+}
+
 async function run() {
   if (running) return;
   const code = runCode.value;
@@ -843,9 +1287,12 @@ async function run() {
   const torchNote = runLang === "python" && /\b(torch|numpy)\b/.test(code)
     ? " (the first torch run downloads NumPy, about 8 MB)" : "";
   showRun("", "", runLang === "cpp" ? "Compiling…" : "Running…" + torchNote);
+  showCamera(null);
   try {
     const result = runLang === "cpp" ? await runCpp(code) : await call("runPython", code);
-    showRun(result.output, result.error);
+    const notes = showCamera(result.trace);
+    const noted = notes.length ? (result.output && !result.output.endsWith("\n") ? "\n" : "") + notes.map((n) => "camera view: " + n).join("\n") : "";
+    showRun((result.output || "") + noted, result.error);
   } catch (err) {
     showRun("", runLang === "python" ? "error: Python is still loading" : "error: " + err.message);
   } finally {
@@ -870,7 +1317,7 @@ runCode.addEventListener("keydown", (e) => {
 $("langPython").addEventListener("click", () => setRunLang("python"));
 $("langCpp").addEventListener("click", () => setRunLang("cpp"));
 $("runBtn").addEventListener("click", run);
-$("clearRun").addEventListener("click", () => { runCode.value = ""; runCode.dispatchEvent(new Event("input")); showRun("", "", "Output shows here."); runCode.focus(); });
+$("clearRun").addEventListener("click", () => { showCamera(null); runCode.value = ""; runCode.dispatchEvent(new Event("input")); showRun("", "", "Output shows here."); runCode.focus(); });
 
 // ---------- wiring ----------
 
@@ -903,6 +1350,10 @@ document.addEventListener("keydown", (e) => {
 call("init").then((info) => {
   buildMenu(info);
   showIdentities(info.identities);
+  showScripts(info.scripts);
+  WORDS = Object.fromEntries(Object.entries(info.words).map(([k, v]) => [k, new Set(v)]));
+  redrawRun();
+  redrawAnswer();
   $("startBtn").disabled = false;
   $("startBtn").textContent = "Start →";
   clearInterval(loadClock);

@@ -1,5 +1,6 @@
 """Dark-mode window: a mode menu, the question area, and a scratch paper notepad."""
 import ctypes
+import os
 import ctypes.util
 import queue
 import random
@@ -217,10 +218,10 @@ class App:
             column = stacks[0] if category in ("Foundations", "Programming", "Voice") else stacks[1]
             group = ttk.Frame(column, style="Panel.TFrame")
             group.pack(anchor="w", pady=0)
-            ttk.Label(group, text=category.capitalize(), style="Muted.TLabel", font=UI_BOLD).pack(anchor="w")
+            ttk.Label(group, text=category, style="Muted.TLabel", font=UI_BOLD).pack(anchor="w")
             for name in names:
                 var = tk.BooleanVar(value=name in default_modes)
-                ttk.Checkbutton(group, text=name.capitalize() if name.islower() else name,
+                ttk.Checkbutton(group, text=name,
                                 variable=var).pack(anchor="w")
                 self.mode_vars[name] = var
 
@@ -228,7 +229,7 @@ class App:
 
     def set_all(self, value):
         for name, var in self.mode_vars.items():
-            var.set(value and name != "typing custom")  # custom is for one text you choose, so All leaves it out
+            var.set(value and name != "Typing Custom")  # custom is for one text you choose, so All leaves it out
 
     def selected_modes(self):
         return [name for name, var in self.mode_vars.items() if var.get()]
@@ -309,10 +310,8 @@ class App:
         self.index_answer.grid_remove()
 
         # Multi-line box for write-the-code questions (shown instead of the entry).
-        self.code_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=6, width=1, wrap="none",
-                                undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
-                                highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
-                                selectbackground=C["accent"], tabs=("4c",))
+        self.code_frame, self.code_box = self.code_editor(frame, 6, lambda: getattr(self.question, "code_lang", None)
+                                                          or rich.lang_for(getattr(self, "current_mode", "")))
         self.code_rows = 6
         self.root.bind("<Configure>", self.size_code_box, add="+")
         self.code_box.bind("<Return>", self.code_return)
@@ -371,13 +370,17 @@ class App:
         self.missed = False  # a write-code question answered wrong once: it stays open for another try
         self.skip_button.configure(text="Skip")
         self.first_key = None
-        self.mode_label.configure(text=mode.upper())
-        if mode == "C++" and self.run_lang != "cpp":  # the code runner follows the question's language
+        self.mode_label.configure(text=mode)
+        if mode in ("C++", "OpenGL") and self.run_lang != "cpp":  # the code runner follows the question's language
             self.set_run_lang("cpp")
-        elif mode in ("Python", "PyTorch", "machine learning") and self.run_lang != "python":
+        elif mode in ("Python", "PyTorch", "ML Models") and self.run_lang != "python":
             self.set_run_lang("python")
         self.set_question_text(self.question.text)
         self.question_scratch_text.delete("1.0", "end")
+        if mode in ("C++", "OpenGL", "Python", "PyTorch", "ML Models"):
+            self.show_side("Programming")
+        elif mode in self.math_modes:
+            self.show_side("Math")
         if mode in self.math_modes:
             self.question_scratch.grid()
         else:
@@ -398,15 +401,15 @@ class App:
         if self.question.multiline:
             self.entry.grid_remove()
             self.index_answer.grid_remove()
-            self.code_box.grid(row=2, column=0, sticky="ew")
+            self.code_frame.grid(row=2, column=0, sticky="ew")
             self.tip_label.configure(text="⌘/Ctrl+Enter submits · Enter again for the next question")
         elif mode == "Einstein Summation":
             self.entry.grid_remove()
-            self.code_box.grid_remove()
+            self.code_frame.grid_remove()
             self.index_answer.grid(row=2, column=0, sticky="ew", ipady=8)
             self.tip_label.configure(text="Enter submits · lower: _i or Aij · upper: ^i")
         else:
-            self.code_box.grid_remove()
+            self.code_frame.grid_remove()
             self.index_answer.grid_remove()
             self.entry.grid(row=2, column=0, sticky="ew", ipady=8)
             self.entry.configure(font=(CODE[0], CODE[1] + 3) if getattr(self.question, "code_input", False) else TEXT_BIG)
@@ -536,7 +539,60 @@ class App:
 
     PANEL_RADIUS, PANEL_PAD_X, PANEL_PAD_Y = 8, 14, 10
 
-    def code_panel(self, host, numbered, lines):
+    def code_editor(self, parent, height, lang):
+        """A code box with line numbers and syntax colors: a Frame (with the focus border) holding a number
+        column and the Text. Returns (frame, text); place the frame, use the text. The numbers and colors
+        follow edits (typed or inserted by code) and scrolling; lang() names the language to color in, and
+        text.redraw() recolors after it changes."""
+        frame = tk.Frame(parent, bg=rich.PANEL, highlightthickness=2, highlightbackground=rich.PANEL,
+                         highlightcolor=rich.PANEL)
+        gutter = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["gutter"], height=1, width=2, wrap="none",
+                         relief="flat", padx=0, pady=8, borderwidth=0, highlightthickness=0, takefocus=0,
+                         cursor="arrow", insertwidth=0)
+        gutter.tag_configure("right", justify="right")
+        box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=height, width=1, wrap="none",
+                      undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8, borderwidth=0,
+                      highlightthickness=0, selectbackground=C["accent"], tabs=("4c",))
+        for kind, color in rich.COLORS.items():
+            box.tag_configure("tok_" + kind, foreground=color)
+        box.tag_raise("sel")
+        gutter.pack(side="left", fill="y", padx=(10, 0))
+        box.pack(side="left", fill="both", expand=True)
+        count = [0]
+
+        def refresh(_event=None):
+            lines = int(box.index("end-1c").split(".")[0])
+            if lines != count[0]:
+                count[0] = lines
+                gutter.configure(state="normal", width=max(2, len(str(lines))))
+                gutter.delete("1.0", "end")
+                gutter.insert("1.0", "\n".join(str(n) for n in range(1, lines + 1)), "right")
+                gutter.configure(state="disabled")
+            gutter.yview_moveto(box.yview()[0])
+            for kind in rich.COLORS:
+                box.tag_remove("tok_" + kind, "1.0", "end")
+            language = lang()
+            for n, line in enumerate(box.get("1.0", "end-1c").split("\n"), 1):
+                col = 0
+                for kind, piece in rich.highlight(line, language):
+                    if kind != "plain":
+                        box.tag_add("tok_" + kind, f"{n}.{col}", f"{n}.{col + len(piece)}")
+                    col += len(piece)
+            box.edit_modified(False)
+
+        box.configure(yscrollcommand=lambda first, _last: gutter.yview_moveto(first))
+        box.bind("<<Modified>>", refresh, add="+")
+        box.bind("<FocusIn>", lambda _e: frame.configure(highlightbackground=C["accent"],
+                                                         highlightcolor=C["accent"]), add="+")
+        box.bind("<FocusOut>", lambda _e: frame.configure(highlightbackground=rich.PANEL,
+                                                          highlightcolor=rich.PANEL), add="+")
+        gutter.bind("<MouseWheel>", lambda _e: "break")
+        gutter.bind("<Button-1>", lambda _e: (box.focus_set(), "break")[1])
+        refresh()
+        box.redraw = refresh
+        return frame, box
+
+    def code_panel(self, host, wrap_comments, lines):
         """A VS Code-style code panel with rounded corners: a selectable Text on a Canvas that draws the
         rounded background. Its width follows the host Text (see fit_panels)."""
         canvas = tk.Canvas(host, bg=host.cget("bg"), highlightthickness=0, borderwidth=0)
@@ -549,17 +605,17 @@ class App:
         width = len(str(len(lines)))
         char = tkfont.Font(font=CODE).measure("0")
         for n, tokens in enumerate(lines, 1):
-            if numbered:
-                code.insert("end", f"{n:>{width}}   ", "tok_gutter")
+            number = f"{n:>{width}}   "
             last = tokens[-1] if tokens else None
-            if not numbered and last and last[0] == "comment" and all(not t.strip() for _, t in tokens[:-1]):
-                # a comment line wraps (code lines scroll), continuing after the # or //
+            if wrap_comments and last and last[0] == "comment" and all(not t.strip() for _, t in tokens[:-1]):
+                # a comment line wraps (code lines scroll), continuing after the line number, indent and # or //
                 indent = sum(len(t) for _, t in tokens[:-1])
                 marker = 3 if last[1].startswith("//") else 2
                 tag = f"cwrap{indent}_{marker}"
-                code.tag_configure(tag, wrap="word", lmargin1=indent * char, lmargin2=(indent + marker) * char)
-                code.insert("end", last[1], ("tok_comment", tag))
+                code.tag_configure(tag, wrap="word", lmargin2=(len(number) + indent + marker) * char)
+                code.insert("end", number, ("tok_gutter", tag), " " * indent, tag, last[1], ("tok_comment", tag))
             else:
+                code.insert("end", number, "tok_gutter")
                 for token, piece in tokens:
                     code.insert("end", piece, "tok_" + token)
             if n < len(lines):
@@ -600,10 +656,19 @@ class App:
                     words.append((part, italic, level, mark))
         limit = max(host.winfo_width() - 2 * pad_x - 12, 200)
         rows, x, row = [], 0, []
+        stack = None  # A^i_j: [x where the indices start, upper width, lower width]
         for text, italic, level, mark in words:
             font = self.math_font("mono" if mono else "italic" if italic else "roman",
                                   max(6, round(size * scale.get(level, 1))))
             width = font.measure(text)
+            if mark.startswith("stack"):  # the upper index over the lower one, both at the same x
+                stack = stack or [x, 0, 0]
+                side = 1 if level > 0 else 2
+                row.append((text, font, stack[0] + stack[side], shift[level], mark))
+                stack[side] += width
+                x = stack[0] + max(stack[1], stack[2])
+                continue
+            stack = None
             if mark.startswith("root"):  # Latin Modern's √ hangs below the line: raise it to meet the bar (like LaTeX)
                 row.append((text, font, x, -round(size * (0.95 if "tall" in mark else 0.71)), mark))
                 x += width
@@ -624,7 +689,7 @@ class App:
             raise_ = max(raise_, round(size * (0.3 if any("tall" in m for r in rows for *_, m in r) else 0)))
             drop = max(drop, round(size * 0.06))
         line = ascent + descent + raise_ + drop
-        width = max((x + f.measure(t) for r in rows for t, f, x, _, _ in r[-1:]), default=0)
+        width = max((x + f.measure(t) for r in rows for t, f, x, _, _ in r), default=0)
         canvas = tk.Canvas(host, bg=host.cget("bg"), highlightthickness=0, borderwidth=0,
                            width=width + 2 * pad_x, height=len(rows) * line + 2 * pad_y)
         w, h, r = width + 2 * pad_x, len(rows) * line + 2 * pad_y, 8 if display else 5
@@ -1021,16 +1086,159 @@ class App:
         outer.bind("<Enter>", lambda e: self.root.bind_all("<MouseWheel>", wheel))
         outer.bind("<Leave>", lambda e: self.root.unbind_all("<MouseWheel>"))
 
-        scratch = self.section(column, "Scratch paper")
-        ttk.Button(scratch.header, text="Clear", command=lambda: self.scratch.delete("1.0", "end")).pack(side="right")
-        self.scratch = tk.Text(scratch.body, font=TEXT, bg=C["field"], fg=C["text"], wrap="word", undo=True,
-                               insertbackground=C["text"], relief="flat", padx=12, pady=10, height=9, width=1,
+        # two sides: Programming (code, scripts, camera) or Math (scratch paper, identities)
+        switch = ttk.Frame(column, style="Panel.TFrame")
+        switch.pack(fill="x", pady=(0, 14))
+        switch.columnconfigure((0, 1), weight=1, uniform="side")
+        math_side = ttk.Frame(column, style="Panel.TFrame")
+        programming_side = ttk.Frame(column, style="Panel.TFrame")
+        sides = {"Programming": programming_side, "Math": math_side}
+        side_buttons = {}
+
+        def show_side(name):
+            for side, frame in sides.items():
+                side_buttons[side].configure(style="Accent.TButton" if side == name else "TButton")
+                frame.pack(fill="x") if side == name else frame.pack_forget()
+            self.root.after_idle(lambda: canvas.yview_moveto(0))
+        for i, name in enumerate(sides):
+            side_buttons[name] = ttk.Button(switch, text=name, command=lambda name=name: show_side(name))
+            side_buttons[name].grid(row=0, column=i, sticky="ew")
+        self.show_side = show_side
+
+        notes_head = ttk.Frame(math_side, style="Panel.TFrame")
+        notes_head.pack(fill="x", pady=(0, 10))
+        scratch_page = ttk.Frame(math_side, style="Panel.TFrame")
+        identities_page = ttk.Frame(math_side, style="Panel.TFrame")
+        self.scratch = tk.Text(scratch_page, font=TEXT, bg=C["field"], fg=C["text"], wrap="word", undo=True,
+                               insertbackground=C["text"], relief="flat", padx=12, pady=10, height=20, width=1,
                                highlightthickness=2, highlightbackground=C["field"],
                                highlightcolor=C["accent"], selectbackground=C["accent"])
         self.scratch.pack(fill="x")
-        self.build_runner(self.section(column, "Try code"))
-        self.build_identities(self.section(column, "Identities", open_=False))
+        self.build_identities(identities_page)
+        clear = ttk.Button(notes_head, text="Clear", command=lambda: self.scratch.delete("1.0", "end"))
+        pages = {"Scratch paper": scratch_page, "Identities": identities_page}
+
+        def show_notes(page):
+            notes_tabs.mark(page)
+            for name, frame in pages.items():
+                frame.pack(fill="x") if name == page else frame.pack_forget()
+            clear.pack(side="right") if page == "Scratch paper" else clear.pack_forget()
+        notes_tabs = self.tab_row(notes_head, list(pages), show_notes)
+        notes_tabs.pack(side="left")
+        show_notes("Scratch paper")
+
+        # code: try your own, or read and open a complete script
+        code_area = ttk.Frame(programming_side, style="Panel.TFrame")
+        code_area.pack(fill="x")
+        run_page = ttk.Frame(code_area, style="Panel.TFrame")
+        scripts_page = ttk.Frame(code_area, style="Panel.TFrame")
+        code_pages = {"Try code": run_page, "Complete scripts": scripts_page}
+
+        def show_code(page):
+            code_tabs.mark(page)
+            for name, frame in code_pages.items():
+                frame.pack(fill="x") if name == page else frame.pack_forget()
+        code_tabs = self.tab_row(code_area, list(code_pages), show_code)
+        code_tabs.pack(fill="x", pady=(0, 10))
+        self.show_code_tab = show_code
+        run_page.body = run_page
+        self.build_runner(run_page)
+        self.build_scripts(scripts_page)
+        show_code("Try code")
+
+        # what OpenGL code drew: its own section, shown after a run that drew something
+        self.camera = self.section(programming_side, "Camera view")
+        self.camera.pack_configure(pady=(14, 0))
+        self.camera_image = tk.Label(self.camera.body, bg=rich.PANEL, borderwidth=0, highlightthickness=0)
+        self.camera_image.pack(anchor="w")
+        self.camera_photo = None
+        self.camera.pack_forget()
+        show_side("Programming")
         return outer
+
+    def tab_row(self, parent, names, pick):
+        """A row of tabs (the chosen one bright and underlined); pick(name) runs on a click. .mark(name) shows
+        which one is chosen."""
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        tabs = {}
+        for name in names:
+            cell = tk.Frame(row, bg=C["panel"])
+            cell.pack(side="left", padx=(0, 8))
+            label = tk.Label(cell, text=name, font=UI_BOLD, bg=C["panel"], fg=C["muted"], cursor="hand2", padx=4, pady=3)
+            label.pack()
+            bar = tk.Frame(cell, height=2, bg=C["panel"])
+            bar.pack(fill="x")
+            label.bind("<Button-1>", lambda e, name=name: pick(name))
+            tabs[name] = (label, bar)
+
+        def mark(chosen):
+            for name, (label, bar) in tabs.items():
+                label.configure(fg=C["text"] if name == chosen else C["muted"])
+                bar.configure(bg=C["accent"] if name == chosen else C["panel"])
+        row.mark = mark
+        return row
+
+    def build_scripts(self, frame):
+        """Complete scripts (complete_scripts.py): pick one to read it, then open it in Try code or run it."""
+        import complete_scripts
+        scripts = complete_scripts.SCRIPTS
+        grid = ttk.Frame(frame, style="Panel.TFrame")
+        grid.pack(fill="x")
+        grid.columnconfigure((0, 1), weight=1, uniform="script")
+        cards = []
+        viewer = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=18, width=1, wrap="none",
+                         relief="flat", padx=10, pady=8, highlightthickness=0, cursor="arrow",
+                         selectbackground=C["accent"])
+        for kind, color in rich.COLORS.items():
+            viewer.tag_configure("tok_" + kind, foreground=color)
+        viewer.bind("<Key>", lambda e: None if (e.state & 0x8 or e.state & 0x4) else "break")  # read-only, copy ok
+        chosen = {"index": 0}
+
+        def pick(i):
+            chosen["index"] = i
+            for k, (card, labels) in enumerate(cards):
+                bg = C["border"] if k == i else C["field"]
+                card.configure(bg=bg, highlightbackground=C["accent"] if k == i else C["field"])
+                for label in labels:
+                    label.configure(bg=bg)
+            title, about, lang, code = scripts[i]
+            viewer.delete("1.0", "end")
+            lines = code.rstrip("\n").split("\n")
+            width = len(str(len(lines)))
+            for n, line in enumerate(lines, 1):
+                viewer.insert("end", f"{n:>{width}}  ", "tok_gutter")
+                for token, text in rich.highlight(line, lang):
+                    viewer.insert("end", text, "tok_" + token)
+                viewer.insert("end", "\n")
+            viewer.yview_moveto(0)
+
+        for i, (title, about, lang, code) in enumerate(scripts):
+            card = tk.Frame(grid, bg=C["field"], highlightthickness=2, highlightbackground=C["field"], cursor="hand2")
+            card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 6) if i % 2 == 0 else 0, pady=(0, 6))
+            name = tk.Label(card, text=title, font=UI, bg=C["field"], fg=C["text"], anchor="w", justify="left")
+            name.pack(fill="x", padx=8, pady=(5, 0))
+            note = tk.Label(card, text=about, font=("Helvetica", 11), bg=C["field"], fg=C["muted"], anchor="w",
+                            justify="left", wraplength=180)
+            note.pack(fill="x", padx=8, pady=(0, 6))
+            for widget in (card, name, note):
+                widget.bind("<Button-1>", lambda e, i=i: pick(i))
+            card.bind("<Configure>", lambda e, note=note: note.configure(wraplength=max(e.width - 20, 60)))
+            cards.append((card, (name, note)))
+        viewer.pack(fill="x", pady=(4, 0))
+
+        def open_script(run=False):
+            title, about, lang, code = scripts[chosen["index"]]
+            self.set_run_lang(lang)
+            self.run_box.delete("1.0", "end")
+            self.run_box.insert("1.0", code)
+            self.show_code_tab("Try code")
+            if run:
+                self.run_code()
+        actions = ttk.Frame(frame, style="Panel.TFrame")
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(actions, text="Run ▶", style="Accent.TButton", command=lambda: open_script(True), width=6).pack(side="right")
+        ttk.Button(actions, text="Open in Try code", command=open_script).pack(side="right", padx=(0, 6))
+        pick(0)
 
     def section(self, parent, title, open_=True):
         """A titled block whose body shows or hides when you click the title."""
@@ -1054,11 +1262,11 @@ class App:
         show(open_)
         return frame
 
-    def build_identities(self, section):
+    def build_identities(self, parent):
         """Trig and vector calculus identities, for reference (identities.py)."""
         import identities
         lines = identities.reference()
-        box = tk.Text(section.body, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="word",
+        box = tk.Text(parent, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="word",
                       height=len(lines) + 4, width=1, relief="flat", padx=12, pady=10, highlightthickness=0,
                       cursor="arrow", selectbackground=C["accent"])
         box.tag_configure("title", foreground=C["accent"], font=UI_BOLD, spacing1=14, spacing3=2)
@@ -1073,8 +1281,9 @@ class App:
 
         def fit(_event=None):  # as tall as its wrapped lines, so the panel (not the box) scrolls
             rows = box.count("1.0", "end", "displaylines")
-            if rows and rows[0] + 1 != int(box.cget("height")):
-                box.configure(height=rows[0] + 1)
+            want = rows[0] + 1 if rows else 16
+            if want != int(box.cget("height")):
+                box.configure(height=want)
         box.bind("<Configure>", lambda e: self.root.after_idle(fit), add="+")
 
     # ---------- code runner (a side panel section) ----------
@@ -1094,12 +1303,8 @@ class App:
             self.lang_buttons[lang] = button
         self.lang_buttons["cpp"].pack_configure(padx=(0, 8))
 
-        self.run_box = tk.Text(frame, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], height=8, width=1, wrap="none",
-                               undo=True, insertbackground=C["text"], relief="flat", padx=10, pady=8,
-                               highlightthickness=2, highlightbackground=rich.PANEL, highlightcolor=C["accent"],
-                               selectbackground=C["accent"], tabs=("4c",))
-        self.run_box.configure(height=12)
-        self.run_box.pack(fill="x")
+        run_frame, self.run_box = self.code_editor(frame, 12, lambda: getattr(self, "run_lang", "python"))
+        run_frame.pack(fill="x")
         self.run_box.bind("<Return>", self.run_return)
         for key in ("<Command-Return>", "<Control-Return>"):
             self.run_box.bind(key, lambda e: (self.run_code(), "break")[1])
@@ -1135,7 +1340,28 @@ class App:
         self.run_box.see("insert")
         return "break"
 
+    def show_camera(self, frame=None):
+        """Show the OpenGL frame (PPM bytes) between the code and its output, scaled down to fit; None hides it."""
+        if not frame:
+            self.camera.pack_forget()
+            self.camera_photo = None
+            return
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".ppm", delete=False) as file:
+            file.write(frame)
+        try:
+            photo = tk.PhotoImage(file=file.name)
+        finally:
+            os.unlink(file.name)
+        room = max(self.run_box.winfo_width(), 200)
+        shrink = -(-photo.width() // room)
+        self.camera_photo = photo.subsample(shrink) if shrink > 1 else photo
+        self.camera_image.configure(image=self.camera_photo)
+        if not self.camera.winfo_ismapped():
+            self.camera.pack(fill="x", pady=(14, 0))
+
     def clear_run(self):
+        self.show_camera(None)
         self.run_box.delete("1.0", "end")
         self.show_run("", "", "Output shows here.")
         self.run_box.focus_set()
@@ -1158,6 +1384,7 @@ class App:
             return
         import runner
         if self.run_lang == "python":
+            self.show_camera(None)
             self.show_run(*runner.run_python(code))
             return
         # C++: compile in a thread so the window stays responsive
@@ -1165,8 +1392,9 @@ class App:
         self.running = True
         self.run_button.state(["disabled"])
         self.show_run("", "", "Compiling…")
+        self.show_camera(None)
         result = {}
-        thread = threading.Thread(target=lambda: result.update(value=runner.run_cpp_local(code)), daemon=True)
+        thread = threading.Thread(target=lambda: result.update(value=runner.run_cpp_desktop(code)), daemon=True)
         thread.start()
 
         def check():
@@ -1175,7 +1403,9 @@ class App:
                 return
             self.running = False
             self.run_button.state(["!disabled"])
-            self.show_run(*result.get("value", ("", "error: couldn't run the compiler")))
+            output, error, frame = result.get("value", ("", "error: couldn't run the compiler", None))
+            self.show_camera(frame)
+            self.show_run(output, error)
         self.root.after(50, check)
 
 def run(modes, default_modes, categories=None):

@@ -1,7 +1,8 @@
 """Code formatting for question text: VS Code-style code panels and syntax highlighting.
 
 Question text can contain
-    ```python            a code panel with line numbers by default (use "unnumbered" to hide them)
+    ```python            a code panel with line numbers ("unnumbered" is still accepted: it joins comment paragraphs
+                         into lines that wrap)
     ...code...
     ```
 and `inline code` in backticks. parse() turns that into blocks the window (gui.py) and the web app draw,
@@ -25,6 +26,10 @@ CPP_CONTROL = set("if else for while do return break continue switch case defaul
 CPP_STORAGE = set("int double float char bool void auto const static unsigned signed long short struct class public "
                   "private protected virtual override final template typename using namespace constexpr explicit "
                   "inline nullptr true false this sizeof operator enum friend mutable noexcept".split())
+GLSL_STORAGE = CPP_STORAGE | set("in out inout uniform flat smooth layout location core precision highp mediump lowp "
+                                "discard".split())
+GLSL_TYPES = set("vec2 vec3 vec4 ivec2 ivec3 ivec4 uvec2 uvec3 uvec4 mat2 mat3 mat4 sampler2D sampler2DArray "
+                 "samplerCube uint GLuint GLint GLfloat GLsizei glm".split())
 TYPE_NAMES = set("std torch nn F math np vector string map unordered_map set array unique_ptr shared_ptr string_view "
                  "size_t int32_t int64_t uint8_t pair optional span ostream istream runtime_error cout cin endl".split())
 
@@ -38,19 +43,29 @@ TOKEN = re.compile(r"""
 """, re.VERBOSE)
 
 
+def highlight_words():
+    """The word lists highlight() uses, for the web app's own copy of it (it colors the code boxes as you
+    type, without waiting on Python)."""
+    return {name: sorted(words) for name, words in [
+        ("py_control", PY_CONTROL), ("py_storage", PY_STORAGE), ("py_builtins", PY_BUILTINS),
+        ("cpp_control", CPP_CONTROL), ("cpp_storage", CPP_STORAGE), ("glsl_storage", GLSL_STORAGE),
+        ("glsl_types", GLSL_TYPES), ("type_names", TYPE_NAMES)]}
+
+
 def highlight(line, lang="python"):
     """One line of code -> [(token type, text), ...]."""
     if lang == "text":  # shown exactly as written, no coloring (custom typing targets)
         return [("plain", line)] if line else []
-    if lang == "cpp" and line.lstrip().startswith("#"):  # preprocessor: #include <iostream>
-        m = re.match(r"(\s*#\s*\w+)(\s*)(.*)", line)
+    cpp = lang in ("cpp", "glsl")  # GLSL (OpenGL shaders) is colored like C++, with its own keywords and types
+    if cpp and line.lstrip().startswith("#"):  # preprocessor: #include <iostream>, #version 330 core
+        m = re.match(r"(\s*#\s*\w*)(\s*)(.*)", line)
         return [("keyword", m.group(1)), ("plain", m.group(2)), ("string", m.group(3))]
-    control, storage = (CPP_CONTROL, CPP_STORAGE) if lang == "cpp" else (PY_CONTROL, PY_STORAGE)
+    control, storage = (CPP_CONTROL, GLSL_STORAGE if lang == "glsl" else CPP_STORAGE) if cpp else (PY_CONTROL, PY_STORAGE)
     out = []
     matches = list(TOKEN.finditer(line))
     for i, m in enumerate(matches):
         kind, text = m.lastgroup, m.group()
-        if kind == "comment" and lang == "cpp" and text.startswith("#"):
+        if kind == "comment" and cpp and text.startswith("#"):
             kind = "other"
         if kind == "comment" and lang == "python" and text.startswith("//"):
             kind = "other"
@@ -61,11 +76,11 @@ def highlight(line, lang="python"):
                 kind = "keyword"
             elif text in storage:
                 kind = "storage"
-            elif text in TYPE_NAMES or (text[0].isupper() and not text.isupper()):
+            elif text in TYPE_NAMES or (cpp and text in GLSL_TYPES) or (text[0].isupper() and not text.isupper()):
                 kind = "type"
             elif after.startswith("(") or (lang == "python" and text in PY_BUILTINS and not before.endswith(".")):
                 kind = "function"
-            elif lang == "cpp" and after.startswith("<") and before.endswith("::"):
+            elif cpp and after.startswith("<") and before.endswith("::"):
                 kind = "function"  # std::make_unique<...>(
             else:
                 kind = "variable"
@@ -98,7 +113,7 @@ def join_comments(lines, lang="python"):
     """Join a comment paragraph written over several lines into one line, so the app can wrap it to the
     screen width. Lines that are indented after the marker (aligned lists), end a list intro (:), or start
     with "or:" stay separate."""
-    marker = "//" if lang == "cpp" else "#"
+    marker = "//" if lang in ("cpp", "glsl") else "#"
     out = []
     for line in lines:
         here = COMMENT_LINE.match(line)
@@ -126,11 +141,11 @@ FUNCTIONS = set("sin cos tan sec csc cot ln log exp det arcsin arccos arctan sin
 MATH_WORDS = FUNCTIONS | {"dx", "dy", "dz", "dt", "du"}
 PROSE_SHORT = set("""a an as at be by do go if in is it no of on or so to up we ok and any are buy can die for get
     has how ice its off one out own row set sit the two yes you all but not use per may let way PIN Sam try by my
-    why dry fly""".split())
+    why dry fly sum""".split())
 SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺ᵀ", "0123456789−+T"))
 MATH_SYMBOLS = set("∇∂∫√×·^_′'∑∞πωθλδεϵ±∓≤≥≠→") | set(SUPERSCRIPTS)
 MATH_TOKEN = re.compile(r"[A-Za-z]+|\d+(?:\.\d+)?|\s+|.")
-OPERATION = re.compile(r"\d°?\s*[-−+*/=<>×]\s*[-−\d(√]")
+OPERATION = re.compile(r"[\d)]°?\s*[-−+*/=<>×]\s*[-−\d(√]")
 EXPRESSION = re.compile(r"\S\s[-+=<>×/·]\s\S")  # "x^6 - 1": a whole expression, not just a variable
 BREAK = re.compile(r"[.:;](?=\s)|[A-Za-z0-9]+-[a-z]{2,}")  # sentence ends, and words like L-shaped, x-axis
 UNIT = re.compile(r"(?:(?<=\d )|(?<=in ))(?:cm|mm|km|m|ft)[²³]?(?![A-Za-z])")  # 3 cm, in m²: words, not math
@@ -168,12 +183,14 @@ def _trim(segment):
         if segment.startswith("="):
             segment = segment[1:]
         for open_, close in ("()", "[]"):
+            if segment.endswith(open_):  # "g (scalar fields)"
+                segment = segment.rstrip(open_).rstrip()
             if segment.startswith(open_) and segment.count(open_) > segment.count(close):
                 segment = segment[1:]
             if segment.endswith(close) and segment.count(close) > segment.count(open_):
                 segment = segment[:-1]
-            if segment.endswith(open_) or segment.startswith(close):  # "g (scalar fields)"
-                segment = segment.strip(open_ + close)
+            if segment.startswith(close):
+                segment = segment.lstrip(close)
         if segment == before:
             return segment
 
@@ -187,7 +204,7 @@ def _split_top_level(segment):
     """"f, g" -> ["f", "g"]: commas outside brackets separate the variables in a sentence."""
     parts, depth, start = [], 0, 0
     for i, c in enumerate(segment):
-        depth += c in "([" and 1 or c in ")]" and -1 or 0
+        depth += c in "([{" and 1 or c in ")]}" and -1 or 0
         if c == "," and depth == 0:
             parts.append(segment[start:i])
             start = i + 1
@@ -197,15 +214,17 @@ def _split_top_level(segment):
 def math_runs(line, compact_indices=False):
     """One line -> runs: ["plain", text] and ["math", [display, pieces]]. Lines that aren't math come back as
     a single plain run."""
-    if not line.strip() or (line.strip().startswith("(") and line.strip().endswith(")")):
+    whole = line.strip()
+    if not whole or (whole.startswith("(") and _closing(whole, 0) == len(whole) - 1):
         return [["plain", line]] if line else []  # blank, or a whole-line note like "(yes or no)"
     hints = [(m.start(), m.end()) for pattern in (HINT, UNIT, BREAK) for m in pattern.finditer(line)]
     hints.sort()
     tokens = [(m.start(), m.group()) for m in MATH_TOKEN.finditer(line)]
     words = [(i, t) for i, t in tokens if t.isalpha()]
 
-    def compact_index(word):
-        return compact_indices and bool(re.fullmatch(r"(?:epsilon|[A-Za-zδϵε])[ijk]+", word, re.IGNORECASE))
+    def compact_index(word):  # Aij, epsilon_ijk... and products of variables like Ax
+        return compact_indices and (bool(re.fullmatch(r"(?:epsilon|[A-Za-zδϵε])[ijk]+", word, re.IGNORECASE))
+                                    or (bool(re.fullmatch(r"[A-Z][a-z]", word)) and word.lower() not in PROSE_SHORT))
 
     def prose_at(k):  # (hints like "(as ...)" don't count)
         return 0 <= k < len(words) and not compact_index(words[k][1]) and not any(a <= words[k][0] < b for a, b in hints) and not _word_is_math(words[k][1], line[:words[k][0]],
@@ -246,7 +265,8 @@ def math_runs(line, compact_indices=False):
         for n, part in enumerate(parts):
             if n:
                 runs.append(["plain", ", "])
-            runs.append(["math", [display or bool(EXPRESSION.search(part)), math_pieces(part, compact_indices)]])
+            inline_eq = bool(EXPRESSION.search(part)) and not compact_indices  # (index equations stay chips in the sentence)
+            runs.append(["math", [display or inline_eq, math_pieces(part, compact_indices)]])
         pos = end
     if pos < len(line):
         runs.append(["plain", line[pos:]])
@@ -305,7 +325,11 @@ def math_pieces(text, compact_indices=False):
                 i = root(s, i, level)
             elif c in "^_" and i + 1 < len(s):
                 inner = level + 1 if c == "^" else -1
-                if s[i + 1] == "(":
+                if s[i + 1] == "{":  # LaTeX's x_{1, 2}
+                    j = s.find("}", i + 1) if "}" in s[i + 1:] else len(s)
+                    walk(s[i + 2:j], inner)
+                    i = j + 1
+                elif s[i + 1] == "(":
                     j = _closing(s, i + 1)
                     walk(s[i + 2:j], inner)
                     i = j + 1
@@ -365,6 +389,21 @@ def math_pieces(text, compact_indices=False):
                 i += 1
 
     walk(text, 0)
+    # A^i_j: an upper index right before a lower one (or after it) is stacked over it, like LaTeX
+    i = 0
+    while i < len(out):
+        j = i
+        while j < len(out) and out[j][2] == out[i][2] and out[j][3] == "":
+            j += 1
+        k = j
+        while k < len(out) and out[k][2] == -out[i][2] and out[k][3] == "":
+            k += 1
+        if abs(out[i][2]) == 1 and j > i and k > j:
+            for p in out[i:k]:
+                p[3] = "stack-sup" if p[2] > 0 else "stack-sub"
+            i = k
+        else:
+            i += 1
     return out
 
 
@@ -377,7 +416,7 @@ def parse(text, lang="python", math=False, compact_indices=False):
     """Question text -> blocks (JSON-friendly lists):
          ["text", [[is_choice, [["plain", str] | ["code", [[token, str], ...]] | ["math", [display, pieces]], ...],
                     aligned], ...]]                                                     (one per line)
-         ["code", numbered, [[[token, str], ...], ...]]                                (one entry per line)
+         ["code", wrap_comments, [[[token, str], ...], ...]]                           (one entry per line)
          ["matrix", [row, ...]]                                                        (math only: matrix rows)
     lang is used for inline `code` (code panels name their own language). math=True (the math modes) finds
     equations and variables and typesets them (see math_runs)."""
@@ -387,12 +426,14 @@ def parse(text, lang="python", math=False, compact_indices=False):
         fence = FENCE.match(lines[i])
         if fence:
             block_lang = fence.group(1) or lang
-            numbered = fence.group(2) != " unnumbered"
+            # every panel shows line numbers; "unnumbered" panels (annotated answers) also join their comment
+            # paragraphs into single lines that the app wraps to the screen width
+            wrap_comments = fence.group(2) == " unnumbered"
             j = i + 1
             while j < len(lines) and lines[j].strip() != "```":
                 j += 1
-            code_lines = lines[i + 1:j] if numbered else join_comments(lines[i + 1:j], block_lang)
-            blocks.append(["code", numbered, [highlight(l, block_lang) for l in code_lines]])
+            code_lines = join_comments(lines[i + 1:j], block_lang) if wrap_comments else lines[i + 1:j]
+            blocks.append(["code", wrap_comments, [highlight(l, block_lang) for l in code_lines]])
             i = j + 1
             continue
         if math and ALIGNED.match(lines[i]) and not CHOICE_LINE.match(lines[i]):
@@ -439,8 +480,7 @@ def plain(text):
             j += 1
         code = lines[i + 1:j]
         width = len(str(len(code)))
-        numbered = fence.group(2) != " unnumbered"
-        out += [f"{n:>{width}} | {l}" for n, l in enumerate(code, 1)] if numbered else ["    " + l for l in code]
+        out += [f"{n:>{width}} | {l}" for n, l in enumerate(code, 1)]
         i = j + 1
     return "\n".join(out)
 
@@ -453,4 +493,4 @@ def is_math(mode):
 
 
 def lang_for(mode):
-    return "cpp" if mode == "C++" else "python"
+    return "cpp" if mode in ("C++", "OpenGL") else "python"

@@ -203,17 +203,19 @@ def pattern(p, cpp=False):
     return re.compile(p)
 
 
-def pattern_code_question(task, requirements, model, why="", hint=None, cpp=False, forbid=()):
+def pattern_code_question(task, requirements, model, why="", hint=None, cpp=False, forbid=(), glsl=False):
     """
+    glsl: the answer is OpenGL shader code (checked like C++, shown as GLSL)
     requirements: list of (regex or [alternative regexes], description of what's missing)
     forbid:       list of (regex, description of the mistake)
     """
     reqs = [([pattern(p, cpp) for p in (alts if isinstance(alts, list) else [alts])], desc)
             for alts, desc in requirements]
     bans = [(pattern(p, cpp), desc) for p, desc in forbid]
-    lang = "C++" if cpp else "Python/PyTorch"
+    cpp = cpp or glsl
+    lang = "GLSL" if glsl else "C++" if cpp else "Python/PyTorch"
     prompt = f"{task}\n(write {lang}; a line or a few)\n= ?: "
-    code_lang = "cpp" if cpp else "python"
+    code_lang = "glsl" if glsl else "cpp" if cpp else "python"
     model = annotate(model, code_lang)
     note = f"\n{why}" if why else ""
     tail = f"\n\nCorrect code:\n{code_block(model, code_lang)}{note}"
@@ -236,6 +238,7 @@ def pattern_code_question(task, requirements, model, why="", hint=None, cpp=Fals
 def with_reveal(question, model, lang):
     """Attach the model answer so the app can show it on request (the question stays open)."""
     question.reveal = code_block(model, lang)
+    question.code_lang = lang  # the answer box colors code in this language
     return question
 
 

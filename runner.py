@@ -157,12 +157,47 @@ def _depth_change(line):
     return line.count("{") - line.count("}")
 
 
-def wrap_cpp(code):
+# ---------------------------------------------------------------- C++: OpenGL (the camera view)
+# Code that uses OpenGL / GLFW / glad / glm compiles against gl_shim.py's header instead of the real libraries:
+# on the desktop it draws with real OpenGL offscreen and saves the frame; on the web it prints a trace of its GL
+# calls that web/app.js replays with WebGL2.
+
+GL_USE = re.compile(r"\bgl[A-Z]\w*\s*\(|\bglfw[A-Z]|\bglm::|#\s*include\s*[<\"](glad|GLFW|GL|OpenGL|glm)/")
+GL_INCLUDE = re.compile(r"^\s*#\s*include\s*[<\"](glad|GLFW|GL|OpenGL|glm|KHR)/[^>\"]*[>\"]")
+TRACE_MARK = "@gl@ "
+
+
+def uses_gl(code):
+    return bool(GL_USE.search(code))
+
+
+def split_trace(text):
+    """Program output -> (what it printed, the GL trace lines without their marker)."""
+    plain, trace = [], []
+    for line in text.split("\n"):
+        at = line.find(TRACE_MARK)  # (after the program's own text when it printed without a newline)
+        if at < 0:
+            plain.append(line)
+            continue
+        if at:
+            plain.append(line[:at])
+        trace.append(line[at + len(TRACE_MARK):])
+    return "\n".join(plain), trace
+
+
+def wrap_cpp(code, gl=None):
     """Make a snippet compile on its own: add the usual #includes and, if there's no main(), put the loose
-    statements inside one. Returns (source, line_map) where line_map[i] is the user's line for source line i+1."""
+    statements inside one. Returns (source, line_map) where line_map[i] is the user's line for source line i+1.
+    gl: for OpenGL code, "include" adds #include "gl_shim.hpp" (desktop), "inline" pastes the header in (web);
+    the real GL/GLFW/glad/glm #includes become blank lines."""
+    prelude_text = PRELUDE
+    if gl:
+        import gl_shim
+        code = "\n".join("" if GL_INCLUDE.match(line) else line for line in code.split("\n"))
+        prelude_text = ('#include "gl_shim.hpp"' if gl == "include" else gl_shim.SOURCE.strip("\n")) + "\n" + PRELUDE
     lines = code.split("\n")
     if re.search(r"\bmain\s*\(", code):
-        prelude = PRELUDE.split("\n")
+        prelude = prelude_text.split("\n")
         return "\n".join(prelude + lines), [None] * len(prelude) + list(range(1, len(lines) + 1))
     top, body = [], []  # (user line number, text)
     i = 0
@@ -186,7 +221,7 @@ def wrap_cpp(code):
         body.append((i + 1, line))
         i += 1
     source, line_map = [], []
-    for text in PRELUDE.split("\n"):
+    for text in prelude_text.split("\n"):
         source.append(text)
         line_map.append(None)
     for number, text in top:
@@ -335,8 +370,8 @@ def godbolt_request(source):
                         "compilerOptions": {"executorRequest": True}, "filters": {"execute": True}}}
 
 
-def godbolt_result(reply, line_map, source=""):
-    """Compiler Explorer's JSON reply -> (output, error)."""
+def godbolt_result(reply, line_map, source="", trace=None):
+    """Compiler Explorer's JSON reply -> (output, error). trace: a list to collect the OpenGL trace lines in."""
     build = reply.get("buildResult") or {}
     if not reply.get("didExecute"):
         diagnostics = []
@@ -352,6 +387,9 @@ def godbolt_result(reply, line_map, source=""):
             return "", simplify_cpp_errors(diagnostics, line_map, source)
         return "", "error: couldn't run the program"
     output = "\n".join(item.get("text", "") for item in reply.get("stdout") or [])
+    output, gl_lines = split_trace(output)
+    if trace is not None:
+        trace.extend(gl_lines)
     stderr = "\n".join(item.get("text", "") for item in reply.get("stderr") or [])
     error = runtime_error(reply.get("code"), stderr, reply.get("timedOut"))
     return clip(output), error
@@ -361,24 +399,42 @@ def godbolt_result(reply, line_map, source=""):
 
 def run_cpp_local(code, compiler="c++", seconds=3.0):
     """Compile with the local compiler and run. -> (output, error)."""
-    source, line_map = wrap_cpp(code)
+    return run_cpp_desktop(code, compiler, seconds)[:2]
+
+
+def run_cpp_desktop(code, compiler="c++", seconds=3.0):
+    """Compile with the local compiler and run. -> (output, error, frame): frame is the camera view (PPM image
+    bytes) when OpenGL code drew something, else None. OpenGL needs macOS (an offscreen OpenGL 4.1 context)."""
+    gl = uses_gl(code)
+    if gl and sys.platform != "darwin":
+        return "", "error: the OpenGL camera view needs macOS here (or use the web app)", None
+    source, line_map = wrap_cpp(code, "include" if gl else None)
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "main.cpp")
         exe = os.path.join(folder, "main")
+        frame_path = os.path.join(folder, "frame.ppm")
         with open(path, "w") as file:
             file.write(source)
+        flags = []
+        if gl:
+            import gl_shim
+            with open(os.path.join(folder, "gl_shim.hpp"), "w") as file:
+                file.write(gl_shim.SOURCE)
+            flags = ["-DSS_GL_REAL", "-framework", "OpenGL"]
+        frame = lambda: open(frame_path, "rb").read() if gl and os.path.exists(frame_path) else None
         try:
-            built = subprocess.run([compiler, "-std=c++20", path, "-o", exe],
+            built = subprocess.run([compiler, "-std=c++20", path, "-o", exe] + flags,
                                    capture_output=True, text=True, timeout=30)
         except FileNotFoundError:
-            return "", "error: no C++ compiler found (install Xcode command line tools or g++)"
+            return "", "error: no C++ compiler found (install Xcode command line tools or g++)", None
         except subprocess.TimeoutExpired:
-            return "", "error: compiling took too long"
+            return "", "error: compiling took too long", None
         if built.returncode != 0:
-            return "", simplify_cpp_errors(parse_compiler_output(built.stderr), line_map, source)
+            return "", simplify_cpp_errors(parse_compiler_output(built.stderr), line_map, source), None
         try:
-            ran = subprocess.run([exe], capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL,
+                                 env={**os.environ, "SS_FRAME": frame_path})
         except subprocess.TimeoutExpired as stopped:
             output = stopped.stdout.decode(errors="replace") if isinstance(stopped.stdout, bytes) else stopped.stdout or ""
-            return clip(output), runtime_error(None, "", timed_out=True)
-        return clip(ran.stdout), runtime_error(ran.returncode, ran.stderr)
+            return clip(output), runtime_error(None, "", timed_out=True), frame()
+        return clip(ran.stdout), runtime_error(ran.returncode, ran.stderr), frame()

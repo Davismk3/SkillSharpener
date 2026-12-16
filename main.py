@@ -13,11 +13,13 @@ from games import SETTINGS as GAME_SETTINGS, games_question
 from geometry import geometry_question
 from trigonometry import trigonometry_question
 from cpp_questions import cpp_question
+from opengl_questions import opengl_question
 from python_questions import python_question
 from pytorch_questions import machine_learning_question, pytorch_question
 from typing_questions import CUSTOM, typing_code_question, typing_custom_question, typing_words_question
 from mental_verbal import mental_verbal_question
 from einstein import einstein_question
+from physics_conversions import conversions_question
 
 def arithmetic_question():
     operations = ["subtraction", "addition", "multiplication", "division", "square", "square root"]
@@ -53,55 +55,58 @@ def arithmetic():
     ask_in_terminal(arithmetic_question())
 
 MODES = {
-    "arithmetic": arithmetic_question,
-    "combinatorics": combinatorics_question,
+    "Arithmetic": arithmetic_question,
+    "Combinatorics": combinatorics_question,
     "24": games_question,  # make a target number (24 unless you change it) from a few numbers
-    "algebra": algebra_question,
-    "linear algebra": linear_algebra_question,
+    "Algebra": algebra_question,
+    "Linear Algebra": linear_algebra_question,
     "Einstein Summation": einstein_question,
-    "geometry": geometry_question,
-    "trigonometry": trigonometry_question,
-    "calculus derivatives": calculus_derivatives_question,
-    "calculus integration": calculus_integration_question,
+    "Geometry": geometry_question,
+    "Trigonometry": trigonometry_question,
+    "Derivatives": calculus_derivatives_question,
+    "Integration": calculus_integration_question,
     "Vectors & Tensors": vector_calculus_question,
     "ODEs": odes_question,
     "PDEs": pdes_question,
     "C++": cpp_question,
+    "OpenGL": opengl_question,  # OpenGL 3.3 core: C++ calls and GLSL (Try code shows a camera view)
     "Python": python_question,
     "PyTorch": pytorch_question,                 # quick syntax: one line of PyTorch
-    "machine learning": machine_learning_question,  # build and train models (your code is run)
-    "typing words": typing_words_question,
-    "typing code": typing_code_question,
-    "typing custom": typing_custom_question,  # the text to practice is typed in above its questions
+    "ML Models": machine_learning_question,  # build and train models (your code is run)
+    "Typing Words": typing_words_question,
+    "Typing Code": typing_code_question,
+    "Typing Custom": typing_custom_question,  # the text to practice is typed in above its questions
     "Mental Math": mental_verbal_question,
+    "Conversions": conversions_question,
 }
 
 # How the mode menu groups them (every mode in exactly one category).
 MATH_CATEGORIES = {
-    "Foundations": ["arithmetic", "algebra", "geometry", "trigonometry", "combinatorics"],
-    "Calculus": ["calculus derivatives", "calculus integration", "Vectors & Tensors", "ODEs", "PDEs"],
-    "Linear Algebra": ["linear algebra", "Einstein Summation"],
+    "Foundations": ["Arithmetic", "Algebra", "Geometry", "Trigonometry", "Combinatorics"],
+    "Calculus": ["Derivatives", "Integration", "Vectors & Tensors", "ODEs", "PDEs"],
+    "Linear Algebra": ["Linear Algebra", "Einstein Summation"],
     "Games": ["24"],
 }
 CATEGORIES = {
     "Foundations": MATH_CATEGORIES["Foundations"],
     "Calculus": MATH_CATEGORIES["Calculus"],
-    "Programming": ["C++", "Python", "PyTorch", "machine learning"],
+    "Programming": ["C++", "OpenGL", "Python", "PyTorch", "ML Models"],
     "Linear Algebra": MATH_CATEGORIES["Linear Algebra"],
+    "Physics": ["Conversions"],
     "Voice": ["Mental Math"],
-    "Typing": ["typing words", "typing code", "typing custom"],
+    "Typing": ["Typing Words", "Typing Code", "Typing Custom"],
     "Games": MATH_CATEGORIES["Games"],
 }
 assert sorted(sum(CATEGORIES.values(), [])) == sorted(MODES)
 rich.MATH_MODES.update(*MATH_CATEGORIES.values())  # their equations and variables use the LaTeX font
 
 # Modes with options you change while practicing them (shown above their questions).
-MODE_SETTINGS = {"typing custom": CUSTOM, "24": GAME_SETTINGS}
+MODE_SETTINGS = {"Typing Custom": CUSTOM, "24": GAME_SETTINGS}
 
-# ["arithmetic", "algebra", "geometry", "trigonometry", "combinatorics", "24", "linear algebra", "calculus derivatives",
-#  "calculus integration", "Vectors & Tensors", "ODEs", "PDEs", "C++", "Python", "PyTorch", "machine learning", "typing words", "typing code", "typing custom", "Mental Math"]
+# ["Arithmetic", "Algebra", "Geometry", "Trigonometry", "Combinatorics", "24", "Linear Algebra", "Derivatives",
+#  "Integration", "Vectors & Tensors", "ODEs", "PDEs", "C++", "Python", "PyTorch", "ML Models", "Typing Words", "Typing Code", "Typing Custom", "Mental Math"]
 # These start ticked in the window's menu (and are the modes used with --terminal).
-DEFAULT_MODES = ["arithmetic", "calculus integration"]
+DEFAULT_MODES = ["Arithmetic", "Integration"]
 
 def main():
     if "--terminal" in sys.argv:  # the original text-only version: python3 main.py --terminal
