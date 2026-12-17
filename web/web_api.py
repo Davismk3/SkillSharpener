@@ -29,7 +29,9 @@ def describe(mode):
                        "multiline": getattr(current, "multiline", False),
                        "code_lang": getattr(current, "code_lang", None) or lang_for(mode), "timed": getattr(current, "timed", False),
                        "code_input": getattr(current, "code_input", False) or getattr(current, "multiline", False),
-                       "speech": getattr(current, "speech", False),  # AFK: read aloud, answered out loud
+                       "speech": getattr(current, "speech", False),
+                       "flashcard": getattr(current, "flashcard", False),  # Vocab: flip for the back
+                       "back": getattr(current, "back", None),  # AFK: read aloud, answered out loud
                        "spoken": getattr(current, "spoken", None),
                        "math": mode in {name for names in MATH_CATEGORIES.values() for name in names}
                                or mode == "Mental Math",

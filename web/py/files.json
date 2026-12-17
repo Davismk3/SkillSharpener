@@ -1,5 +1,5 @@
 {
- "version": "bc75bfd4825f",
+ "version": "bceb75ecad89",
  "files": [
   "algebra.py",
   "annotated_cpp.py",
@@ -10,6 +10,7 @@
   "combinatorics.py",
   "complete_scripts.py",
   "cpp_algorithms.py",
+  "cpp_eval.py",
   "cpp_oop.py",
   "cpp_questions.py",
   "diffeq.py",
@@ -22,6 +23,7 @@
   "main.py",
   "mental_verbal.py",
   "numeric.py",
+  "opengl_build.py",
   "opengl_questions.py",
   "physics_conversions.py",
   "python_algorithms.py",
@@ -36,6 +38,7 @@
   "runner.py",
   "trigonometry.py",
   "typing_questions.py",
+  "vocab.py",
   "voice.py",
   "web_api.py",
   "torch/__init__.py",

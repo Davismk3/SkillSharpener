@@ -134,6 +134,7 @@ async function nextQuestion() {
   $("hint").textContent = "";
   $("reveal").textContent = "";
   $("revealBtn").hidden = true;
+  $("revealBtn").textContent = "Reveal code";
   $("timer").textContent = "";
   $("insertChip").hidden = true;
   $("submitBtn").textContent = "Submit";
@@ -183,6 +184,20 @@ function showQuestion() {
     $("submitTip").textContent = question.finish_at ? "Scored when you reach the end · Enter for the next one" : "";
   } else $("submitBtn").hidden = false;
   busy = false;
+  const card = !!question.flashcard; // Vocab: no answer, just flip the card
+  $("question").classList.toggle("flashcard", card);
+  $("hintBtn").hidden = card;
+  if (card) {
+    $("answerWrap").hidden = $("keys").hidden = $("submitBtn").hidden = true;
+    $("revealBtn").hidden = false;
+    $("revealBtn").textContent = "Flip card";
+    $("skipBtn").textContent = "Next →";
+    $("submitTip").textContent = "Space or Enter flips · again for the next card";
+    stopTimer();
+    $("timer").textContent = "";
+    $("revealBtn").focus();
+    return;
+  }
   if (question.timed) { // typing: the clock starts with your first character
     clearInterval(timerId);
     timerId = null;
@@ -552,6 +567,14 @@ async function submit() {
 
 // Show the model answer but keep the question open: another approach may be right too.
 function showReveal() {
+  if (question && question.flashcard && !answered) { // flip the card: the definition and an example
+    answered = true;
+    $("revealBtn").hidden = true;
+    $("feedback").className = "out card-back";
+    $("feedback").textContent = question.back;
+    $("skipBtn").focus();
+    return;
+  }
   if (!question || !question.reveal || answered) return;
   const box = $("reveal");
   renderRich(box, [["text", [[false, [["plain", "One way to write it (you can still answer):"]]]]], ...question.reveal]);
@@ -1343,6 +1366,12 @@ $("codeAnswer").addEventListener("keydown", (e) => {
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); rememberCaret(); insert("    "); }
 });
 document.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if (question && question.flashcard && !typing && (e.key === " " || e.key === "Enter") && $("menu").hidden) {
+    e.preventDefault(); // a flashcard: the first press flips it, the next deals another
+    if (!answered) showReveal(); else nextQuestion();
+    return;
+  }
   if (e.key === "Enter" && answered && document.activeElement !== answer && document.activeElement !== scratch
       && document.activeElement !== runCode && !e.target.closest("#settings")) nextQuestion();
 });

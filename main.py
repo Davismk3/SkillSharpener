@@ -20,6 +20,7 @@ from typing_questions import CUSTOM, typing_code_question, typing_custom_questio
 from mental_verbal import mental_verbal_question
 from einstein import einstein_question
 from physics_conversions import conversions_question
+from vocab import vocab_question
 
 def arithmetic_question():
     operations = ["subtraction", "addition", "multiplication", "division", "square", "square root"]
@@ -78,6 +79,7 @@ MODES = {
     "Typing Custom": typing_custom_question,  # the text to practice is typed in above its questions
     "Mental Math": mental_verbal_question,
     "Conversions": conversions_question,
+    "Vocab": vocab_question,
 }
 
 # How the mode menu groups them (every mode in exactly one category).
@@ -93,6 +95,7 @@ CATEGORIES = {
     "Programming": ["C++", "OpenGL", "Python", "PyTorch", "ML Models"],
     "Linear Algebra": MATH_CATEGORIES["Linear Algebra"],
     "Physics": ["Conversions"],
+    "Language": ["Vocab"],
     "Voice": ["Mental Math"],
     "Typing": ["Typing Words", "Typing Code", "Typing Custom"],
     "Games": MATH_CATEGORIES["Games"],

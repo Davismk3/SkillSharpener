@@ -330,6 +330,8 @@ class App:
         self.hint_button.pack(side="left")
         self.reveal_button = ttk.Button(buttons, text="Reveal code", command=self.show_reveal)
         self.reveal_button.pack(side="left", padx=(8, 0))
+        for button in (self.reveal_button, self.skip_button):  # flashcards: Enter or Space flips, then deals
+            button.bind("<Return>", lambda _e, b=button: (b.invoke(), "break")[1])
         self.tip_label = ttk.Label(buttons, text="", style="Muted.TLabel")
         self.tip_label.pack(side="left", padx=16)
 
@@ -369,6 +371,9 @@ class App:
         self.answered = False
         self.missed = False  # a write-code question answered wrong once: it stays open for another try
         self.skip_button.configure(text="Skip")
+        self.reveal_button.configure(text="Reveal code")
+        if not self.hint_button.winfo_manager():  # a flashcard hid it
+            self.hint_button.pack(side="left", after=self.skip_button)
         self.first_key = None
         self.mode_label.configure(text=mode)
         if mode in ("C++", "OpenGL") and self.run_lang != "cpp":  # the code runner follows the question's language
@@ -402,6 +407,7 @@ class App:
             self.entry.grid_remove()
             self.index_answer.grid_remove()
             self.code_frame.grid(row=2, column=0, sticky="ew")
+            self.code_box.configure(height=getattr(self.question, "answer_rows", None) or self.code_rows)
             self.tip_label.configure(text="⌘/Ctrl+Enter submits · Enter again for the next question")
         elif mode == "Einstein Summation":
             self.entry.grid_remove()
@@ -433,6 +439,21 @@ class App:
             self.start_timer()
         if getattr(self.question, "speech", False):  # AFK: read it out and listen, hands-free
             self.afk_start()
+        if getattr(self.question, "flashcard", False):  # Vocab: no answer, just flip the card
+            self.entry.grid_remove()
+            self.code_frame.grid_remove()
+            self.index_answer.grid_remove()
+            self.submit_button.pack_forget()
+            self.hint_button.pack_forget()
+            self.reveal_button.configure(text="Flip card")
+            self.reveal_button.pack(side="left", padx=(8, 0), after=self.skip_button)
+            self.skip_button.configure(text="Next  →")
+            self.tip_label.configure(text="Space or Enter flips · again for the next card")
+            if self.timer_job:
+                self.root.after_cancel(self.timer_job)
+                self.timer_job = None
+            self.timer_label.configure(text="")
+            self.reveal_button.focus_set()
 
     # ---------- a mode's settings ----------
 
@@ -592,11 +613,14 @@ class App:
         box.redraw = refresh
         return frame, box
 
+    PANEL_MAX_ROWS = 16
+
     def code_panel(self, host, wrap_comments, lines):
         """A VS Code-style code panel with rounded corners: a selectable Text on a Canvas that draws the
         rounded background. Its width follows the host Text (see fit_panels)."""
         canvas = tk.Canvas(host, bg=host.cget("bg"), highlightthickness=0, borderwidth=0)
-        code = tk.Text(canvas, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="none", height=len(lines),
+        rows = min(len(lines), self.PANEL_MAX_ROWS)  # a whole program scrolls inside its panel
+        code = tk.Text(canvas, font=CODE, bg=rich.PANEL, fg=rich.COLORS["plain"], wrap="none", height=rows,
                        width=1, relief="flat", borderwidth=0, highlightthickness=0, padx=0, pady=0,
                        cursor="xterm", insertwidth=0, selectbackground=C["accent"],
                        inactiveselectbackground=C["accent"])
@@ -624,7 +648,7 @@ class App:
         code.bind("<ButtonRelease-1>", self.copy_selection, add="+")
 
         line = tkfont.Font(font=CODE).metrics("linespace")
-        canvas.code_height = len(lines) * line
+        canvas.code_height = rows * line
         canvas.configure(height=canvas.code_height + 2 * self.PANEL_PAD_Y, width=max(host.winfo_width() - 4, 50))
         canvas.code, canvas.line_height = code, line
         canvas.code_window = canvas.create_window(self.PANEL_PAD_X, self.PANEL_PAD_Y, window=code, anchor="nw")
@@ -729,7 +753,7 @@ class App:
             return
         rows = canvas.code.count("1.0", "end", "update", "displaylines")
         rows = rows[0] if isinstance(rows, tuple) else (rows or 1)
-        height = rows * canvas.line_height
+        height = min(rows, self.PANEL_MAX_ROWS) * canvas.line_height  # longer code scrolls inside the panel
         if height != canvas.code_height:
             canvas.code_height = height
             canvas.itemconfigure(canvas.code_window, height=height)
@@ -750,7 +774,8 @@ class App:
         rows = max(8, min(45, int(self.root.winfo_height() * 0.4 / line)))
         if rows != self.code_rows:
             self.code_rows = rows
-            self.root.after_idle(lambda: self.code_box.configure(height=self.code_rows))
+            self.root.after_idle(lambda: self.code_box.configure(
+                height=getattr(self.question, "answer_rows", None) or self.code_rows))
 
     def fit_question_height(self):
         for host in self.panels:
@@ -764,7 +789,7 @@ class App:
     def fit_height(box, font):
         """Grow or shrink a Text to exactly fit its (wrapped) contents."""
         box.update_idletasks()
-        pixels = box.count("1.0", "end", "ypixels")  # mixed fonts, so measure pixels, not lines
+        pixels = box.count("1.0", "end", "update", "ypixels")  # mixed fonts, so measure pixels, not lines
         pixels = pixels[0] if isinstance(pixels, tuple) else (pixels or 0)
         line = tkfont.Font(font=font).metrics("linespace")
         box.configure(height=max(1, -(-pixels // line) + 1))
@@ -814,6 +839,13 @@ class App:
 
     def show_reveal(self):
         """Show the model answer without ending the question: another approach may be right too."""
+        if getattr(self.question, "flashcard", False):  # flip the card: the definition and an example
+            if not self.answered:
+                self.answered = True
+                self.reveal_button.pack_forget()
+                self.show_rich(self.feedback, self.question.back)
+                self.skip_button.focus_set()
+            return
         reveal = getattr(self.question, "reveal", None)
         if reveal and not self.answered:
             self.show_rich(self.reveal_text, f"One way to write it (you can still answer):\n{reveal}", C["hint"])

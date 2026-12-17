@@ -1,11 +1,13 @@
 """OpenGL mode (3.3 core, C++ and GLSL): find the bug, write the calls or the shader lines (checked for the key
 pieces), pick the right explanation, and work out the numbers the GPU sees (strides, offsets, std140 layouts,
-packed bits, atlas UVs, index counts, viewport mapping).
+packed bits, atlas UVs, index counts, viewport mapping). opengl_build.py adds the build-it questions: complete
+programs with blanks, vertices/uvs/indices from scratch, draw loops (run and checked), and rendering order.
 
 Nothing here needs a GPU: the numeric questions are computed in Python, the rest are checked like C++ mode's."""
 import random
 
 import numeric
+from opengl_build import fill_question, loop_question, order_question, scratch_question
 from coding import bug_question, pattern_code_question, pick, short_question
 from question import CORRECT, INCORRECT, RETRY, Question, ask_in_terminal
 from rich import code_block
@@ -680,7 +682,16 @@ NUMBERS = [vertex_layout_question, vertex_layout_question, std140_question, std1
 # ---------- mode entry point ----------
 
 def opengl_question():
-    kind = random.choices(["bug", "write", "concept", "short", "numbers"], weights=[4, 6, 3, 2, 4])[0]
+    kind = random.choices(["bug", "write", "concept", "short", "numbers", "fill", "scratch", "loop", "order"],
+                          weights=[3, 4, 2, 1, 3, 5, 6, 4, 3])[0]
+    if kind == "fill":
+        return fill_question()
+    if kind == "scratch":
+        return scratch_question()
+    if kind == "loop":
+        return loop_question()
+    if kind == "order":
+        return order_question()
     if kind == "bug":
         return bug()
     if kind == "write":
